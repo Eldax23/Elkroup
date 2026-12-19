@@ -1,0 +1,18 @@
+# python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# environment variables
+.env
+
+# database
+db.sqlite3
+
+# uploaded files
+media/
+
+# frontend
+node_modules/
+dist/
