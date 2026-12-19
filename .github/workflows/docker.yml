@@ -1,0 +1,46 @@
+name: Docker
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: Build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: cp .env.example .env
+      - name: Build and start the containers
+        run: docker compose up --build --wait --wait-timeout 120
+      - name: Run the smoke test
+        run: |
+          pip install websockets
+          python scripts/smoke_test.py http://127.0.0.1:8000
+      - name: Data is kept after recreating the containers
+        run: |
+          count() { docker compose exec -T backend python manage.py shell -v 0 -c "from apps.chat.models import Message; print(Message.objects.count())"; }
+          before=$(count)
+          docker compose down
+          docker compose up --wait --wait-timeout 120
+          after=$(count)
+          echo "messages before: $before , after: $after"
+          test "$before" = 1 && test "$after" = 1
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs
