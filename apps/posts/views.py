@@ -79,8 +79,10 @@ class PostDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Post.objects.all()
     serializer_class = PostSerializer
     def get_permissions(self):
-        if self.request.method in ('PUT' , 'DELETE'):
+        if self.request.method in ('PUT' , 'PATCH' , 'DELETE'):
             return [permissions.IsAuthenticated() , IsOwner()]
+
+        return [permissions.IsAuthenticated()]
 
 
 # get the posts of a specific user based on his username
