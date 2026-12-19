@@ -5,6 +5,7 @@ from rest_framework.decorators import api_view , permission_classes
 from rest_framework.response import Response
 from .serializers import RoomSerializer , MessageSerializer , CreateDMSerializer
 from .models import Room
+from .pagination import MessagePagination
 from apps.users.models import User
 # Create your views here.
 
@@ -28,6 +29,8 @@ class RoomDetailView(generics.RetrieveAPIView):
 
 class MessageHistoryView(generics.ListAPIView):
     serializer_class = MessageSerializer
+    # newest messages come first
+    pagination_class = MessagePagination
 
     def get_queryset(self):
         # fetching the room in which its id got sent in the url  , and the user is also a member of
