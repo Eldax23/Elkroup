@@ -1,6 +1,9 @@
 import json
+import os
+from unittest import skipUnless
 
 from channels.testing import WebsocketCommunicator
+from django.conf import settings
 from django.test import TransactionTestCase , override_settings
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import AccessToken
@@ -155,3 +158,11 @@ class ChatConsumerTests(TransactionTestCase):
         await alice.send_json_to({'type': 'message' , 'content': 'still alive'})
         self.assertEqual((await self.events(alice))[-1]['content'] , 'still alive')
         await alice.disconnect()
+
+
+# same tests but with the actual redis layer from settings.py , needs a running redis
+# run it with: TEST_REDIS=1 python manage.py test apps.chat
+@skipUnless(os.getenv('TEST_REDIS') , 'TEST_REDIS is not set')
+@override_settings(CHANNEL_LAYERS=settings.CHANNEL_LAYERS)
+class RedisChatConsumerTests(ChatConsumerTests):
+    pass
