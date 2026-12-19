@@ -1,4 +1,3 @@
-from django.shortcuts import render
 from rest_framework import generics , status , permissions
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError

@@ -16,7 +16,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
         # if he is not authenticated  , stop the connection
         if not self.user.is_authenticated:
-            logger.warning(f"Connection rejected: anonymous user attempting to join room")
+            logger.warning("Connection rejected: anonymous user attempting to join room")
             await self.close()
             return
 
