@@ -21,21 +21,22 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 
 ### Auth
 - Register and login with email + password
-- JWT access/refresh tokens with auto-rotation
+- JWT access/refresh tokens
 - Token blacklisting on logout
 
 ### Feed & Posts
-- Create posts with text and media (images/video)
+- Create posts with text and an optional image
 - Cursor-based paginated feed
-- Explore endpoint (all posts) and personal feed (followed users only)
+- Discover endpoint (all posts) and personal feed (followed users only)
 - Like / unlike toggle
-- Threaded comments with nested replies
+- Comments with one level of replies
 - Delete your own posts and comments
 
 ### Social Graph
 - Follow and unfollow users
 - Followers / following lists
-- Private user profiles
+- User profiles with follow counts
+- Search for users by username
 
 ### Real-time Chat
 - DMs between two users
@@ -43,7 +44,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 - Group chat rooms
 - Typing indicators
 - Online presence (join/leave events)
-- Soft delete messages
+- Edit and delete your own messages
 - Full message history with cursor pagination
 
 ---
@@ -75,8 +76,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `email` | varchar | unique — used for login |
 | `username` | varchar | unique |
 | `bio` | text | optional |
-| `avatar` | varchar | file path, optional |
-| `is_private` | boolean | default `false` |
+| `profile_pic` | varchar | file path, optional |
 | `created_at` | datetime | auto-set on create |
 
 ### users\_follow
@@ -94,9 +94,8 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `id` | integer | primary key |
 | `author_id` | FK → user | |
 | `content` | text | |
-| `media` | varchar | file path, optional |
+| `image` | varchar | file path, optional |
 | `created_at` | datetime | auto-set on create |
-| `updated_at` | datetime | auto-set on update |
 
 ### posts\_like
 | Column | Type | Notes |
@@ -131,8 +130,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `id` | integer | primary key |
 | `room_id` | FK → room | |
 | `sender_id` | FK → user | |
-| `content` | text | replaced with `"This message was deleted."` on soft delete |
-| `is_deleted` | boolean | default `false` |
+| `content` | text | |
 | `created_at` | datetime | auto-set on create |
 
 ---
@@ -163,7 +161,6 @@ cp .env.example .env
 # Edit .env with your secret key
 
 # 5. Run migrations
-python manage.py makemigrations
 python manage.py migrate
 
 # 6. Create a superuser (optional)
@@ -183,6 +180,15 @@ Create a `.env` file in the project root:
 ```env
 SECRET_KEY=your-secret-key-here
 DEBUG=True
+FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+```
+
+`FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API.
+
+### Running the Tests
+
+```bash
+python manage.py test apps.users apps.posts apps.chat
 ```
 
 ---
@@ -223,8 +229,9 @@ Two access levels are used across all endpoints:
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/users/me/` | `PRIVATE` | Get your own profile |
-| `PATCH` | `/api/users/me/` | `PRIVATE` | Update your bio, avatar, or username |
+| `GET` | `/api/users/?search=` | `PRIVATE` | Search for users by username (first 20 matches) |
+| `GET` | `/api/users/myprofile/` | `PRIVATE` | Get your own profile |
+| `PATCH` | `/api/users/myprofile/` | `PRIVATE` | Update your `bio`, `profile_pic`, or `username` |
 | `GET` | `/api/users/:username/` | `PRIVATE` | View any user's public profile |
 | `POST` | `/api/users/:username/follow/` | `PRIVATE` | Follow or unfollow a user (toggles) |
 | `GET` | `/api/users/:username/followers/` | `PRIVATE` | List a user's followers |
@@ -238,14 +245,15 @@ Two access levels are used across all endpoints:
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `GET` | `/api/feed/` | `PRIVATE` | Paginated feed from users you follow |
-| `GET` | `/api/explore/` | `PRIVATE` | Paginated feed of all posts |
-| `POST` | `/api/posts/` | `PRIVATE` | Create a post — text + optional media file |
+| `GET` | `/api/discover/` | `PRIVATE` | Paginated feed of all posts |
+| `POST` | `/api/posts/` | `PRIVATE` | Create a post — `content` + optional `image` file |
 | `GET` | `/api/posts/:id/` | `PRIVATE` | Get a single post by id |
 | `PATCH` | `/api/posts/:id/` | `PRIVATE` | Edit your post |
 | `DELETE` | `/api/posts/:id/` | `PRIVATE` | Delete your post |
 | `POST` | `/api/posts/:id/like/` | `PRIVATE` | Like or unlike a post (toggles) |
-| `GET` | `/api/posts/:id/comments/` | `PRIVATE` | List comments with nested replies |
+| `GET` | `/api/posts/:id/comments/` | `PRIVATE` | List comments with their replies |
 | `POST` | `/api/posts/:id/comments/` | `PRIVATE` | Add a comment — include `parent` id for a reply |
+| `PATCH` | `/api/comments/:id/` | `PRIVATE` | Edit your comment |
 | `DELETE` | `/api/comments/:id/` | `PRIVATE` | Delete your comment |
 
 ---
@@ -254,10 +262,10 @@ Two access levels are used across all endpoints:
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/rooms/` | `PRIVATE` | List all rooms you're part of |
+| `GET` | `/api/rooms/` | `PRIVATE` | List all rooms you're part of, with the last message of each one |
 | `POST` | `/api/rooms/dm/` | `PRIVATE` | Start or retrieve a DM — body: `{ "username": "bob" }` |
-| `POST` | `/api/rooms/group/` | `PRIVATE` | Start or retrieve a Group — body: `{ "name": "the groupchat" , "members": [alice , bob , james] }` |
-| `GET` | `/api/rooms/:id/messages/` | `PRIVATE` | Paginated message history for a room |
+| `POST` | `/api/rooms/group/` | `PRIVATE` | Create a Group — body: `{ "name": "the groupchat" , "members": ["alice" , "bob" , "james"] }` |
+| `GET` | `/api/rooms/:id/messages/` | `PRIVATE` | Paginated message history for a room, newest first |
 
 ---
 
@@ -274,15 +282,17 @@ ws://localhost:8000/ws/chat/:room_id/?token=<access_token>
 ```json
 { "type": "message", "content": "hello!" }
 { "type": "typing",  "is_typing": true }
-{ "type": "read",    "message_id": 42 }
+{ "type": "edit",    "message_id": 42, "new_message": "hello again!" }
 { "type": "delete",  "message_id": 42 }
 ```
 
 **Server → Client:**
 
 ```json
-{ "type": "message",  "id": 1, "content": "hello!", "sender_username": "alice", "created_at": "..." }
-{ "type": "typing",   "username": "alice", "is_typing": true }
-{ "type": "presence", "username": "alice", "online": true }
-{ "type": "deleted",  "message_id": 42 }
+{ "type": "message",  "id": 1, "content": "hello!", "sender": "alice", "created_at": "..." }
+{ "type": "typing",   "user_id": 1, "username": "alice", "is_typing": true }
+{ "type": "presence", "user_id": 1, "username": "alice", "online": true }
+{ "type": "edit",     "message_id": 42, "new_message": "hello again!" }
+{ "type": "delete",   "message_id": 42 }
+{ "type": "error",    "detail": "You can only edit your own messages." }
 ```
