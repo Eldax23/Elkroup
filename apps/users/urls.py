@@ -11,6 +11,7 @@ urlpatterns = [
     path('auth/refresh/' , TokenRefreshView.as_view() , name = 'refresh_token'),
     path('auth/logout/' , views.logout_view),
     # profiles
+    path('users/' , views.UserSearchView.as_view() , name='user-search'),
     path('users/myprofile/' , views.MyProfileView.as_view() , name = 'my_profile'),
     path('users/<str:username>/' , views.UserProfileView.as_view() , name ='profile'),
     # following

@@ -99,6 +99,20 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
 
 
 
+# search for users by their username , ex: /users/?search=ali
+class UserSearchView(generics.ListAPIView):
+    serializer_class = ProfileSerializer
+
+    def get_queryset(self):
+        search = self.request.query_params.get('search' , '').strip()
+        users = User.with_follow_info(self.request.user)
+        if not search:
+            return users.none()
+
+        # only the first 20 matches are returned
+        return users.filter(username__icontains=search).order_by('username')[:20]
+
+
 class UserProfileView(generics.RetrieveAPIView):
     serializer_class = ProfileSerializer
     permission_classes = [permissions.IsAuthenticated]
