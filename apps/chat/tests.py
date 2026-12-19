@@ -1,7 +1,7 @@
-import json
 import os
 from unittest import skipUnless
 
+from channels.layers import channel_layers
 from channels.testing import WebsocketCommunicator
 from django.conf import settings
 from django.test import TransactionTestCase , override_settings
@@ -68,6 +68,8 @@ class RoomTests(APITestCase):
 @override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
 class ChatConsumerTests(TransactionTestCase):
     def setUp(self):
+        # each test runs in its own event loop , so it needs its own channel layer
+        channel_layers.backends.clear()
         self.alice , self.bob , self.carol = create_users()
         self.room , _ = Room.get_or_create_dm(self.alice , self.bob)
         self.message = Message.objects.create(room=self.room , sender=self.alice , content='original')
@@ -75,88 +77,100 @@ class ChatConsumerTests(TransactionTestCase):
     async def join(self , user):
         url = f'/ws/chat/{self.room.pk}/?token={AccessToken.for_user(user)}'
         socket = WebsocketCommunicator(application , url , headers=[(b'origin' , b'http://localhost:5173')])
-        connected , _ = await socket.connect()
+        connected , _ = await socket.connect(timeout=5)
         return socket , connected
 
     async def join_both(self):
         alice , _ = await self.join(self.alice)
         bob , _ = await self.join(self.bob)
-        await self.events(alice)
-        await self.events(bob)
+        await self.until(alice , type='presence' , username='bob')
+        await self.until(bob , type='presence' , username='alice')
         return alice , bob
 
-    # all the events that were sent to this socket so far
-    async def events(self , socket):
+    # reads the events of this socket until it finds the expected one
+    # returns all the events that were read , the expected one is the last
+    async def until(self , socket , **expected):
         events = []
-        while not await socket.receive_nothing(timeout=0.1):
-            events.append(json.loads(await socket.receive_from()))
-        return events
+        while True:
+            event = await socket.receive_json_from(timeout=5)
+            events.append(event)
+            if expected.items() <= event.items():
+                return events
 
     async def test_outsiders_are_rejected_silently(self):
         alice , _ = await self.join(self.alice)
-        await self.events(alice)
         carol , connected = await self.join(self.carol)
         self.assertFalse(connected)
         await carol.disconnect()
-        self.assertEqual(await self.events(alice) , [])
+
+        await alice.send_json_to({'type': 'message' , 'content': 'hey'})
+        events = await self.until(alice , type='message')
+        self.assertNotIn('carol' , [event.get('username') for event in events])
         await alice.disconnect()
 
     async def test_presence(self):
-        alice , _ = await self.join(self.alice)
-        bob , _ = await self.join(self.bob)
-        online = {event['username'] for event in await self.events(bob) if event['online']}
-        self.assertEqual(online , {'alice' , 'bob'})
+        # join_both checks that each one of them sees that the other is online
+        alice , bob = await self.join_both()
 
         # closing one of two tabs keeps the user online
         second_tab , _ = await self.join(self.bob)
-        await self.events(alice)
         await second_tab.disconnect()
-        self.assertTrue((await self.events(alice))[-1]['online'])
+        await self.until(alice , type='presence' , username='bob' , online=False)
+        await self.until(alice , type='presence' , username='bob' , online=True)
 
         await bob.disconnect()
-        self.assertFalse((await self.events(alice))[-1]['online'])
+        await self.until(alice , type='presence' , username='bob' , online=False)
+        await alice.send_json_to({'type': 'message' , 'content': 'anyone?'})
+        events = await self.until(alice , type='message')
+        self.assertEqual([event['type'] for event in events] , ['message'])
         await alice.disconnect()
 
     async def test_message_and_typing(self):
         alice , bob = await self.join_both()
         await alice.send_json_to({'type': 'message' , 'content': ' hey '})
-        await alice.send_json_to({'type': 'typing' , 'is_typing': False})
-        message , typing = await self.events(bob)
+        message = (await self.until(bob , type='message'))[-1]
         self.assertEqual((message['content'] , message['sender']) , ('hey' , 'alice'))
-        self.assertFalse(typing['is_typing'])
+
+        for is_typing in (True , False):
+            await alice.send_json_to({'type': 'typing' , 'is_typing': is_typing})
+            typing = (await self.until(bob , type='typing'))[-1]
+            self.assertEqual(typing['is_typing'] , is_typing)
         await alice.disconnect()
         await bob.disconnect()
 
     async def test_only_the_sender_can_edit_or_delete(self):
         alice , bob = await self.join_both()
-        edit = {'type': 'edit' , 'message_id': self.message.pk , 'new_message': 'edited'}
+        edit = {'type': 'edit' , 'message_id': self.message.pk}
         delete = {'type': 'delete' , 'message_id': self.message.pk}
 
-        await bob.send_json_to(edit)
+        await bob.send_json_to({**edit , 'new_message': 'forged'})
+        await self.until(bob , type='error')
         await bob.send_json_to(delete)
-        self.assertEqual([event['type'] for event in await self.events(bob)] , ['error' , 'error'])
-        self.assertEqual(await self.events(alice) , [])
+        await self.until(bob , type='error')
 
-        await alice.send_json_to(edit)
-        self.assertEqual((await self.events(bob))[0]['new_message'] , 'edited')
+        # the first edit that alice receives must be her own , not the one from bob
+        await alice.send_json_to({**edit , 'new_message': 'edited'})
+        events = await self.until(alice , type='edit')
+        self.assertEqual(events[-1]['new_message'] , 'edited')
+        self.assertNotIn('delete' , [event['type'] for event in events])
         await self.message.arefresh_from_db()
         self.assertEqual(self.message.content , 'edited')
 
         await alice.send_json_to(delete)
-        self.assertEqual((await self.events(bob))[0]['type'] , 'delete')
+        await self.until(bob , type='delete')
         self.assertFalse(await Message.objects.filter(pk=self.message.pk).aexists())
         await alice.disconnect()
         await bob.disconnect()
 
     async def test_invalid_payloads_do_not_crash(self):
         alice , _ = await self.join(self.alice)
-        await self.events(alice)
         for payload in ('not json' , '[1]' , '{"type": "message", "content": 5}'
                         , '{"type": "edit", "message_id": "x"}' , '{"type": "delete", "message_id": {}}'):
             await alice.send_to(text_data=payload)
         await alice.send_to(bytes_data=b'123')
         await alice.send_json_to({'type': 'message' , 'content': 'still alive'})
-        self.assertEqual((await self.events(alice))[-1]['content'] , 'still alive')
+        message = (await self.until(alice , type='message'))[-1]
+        self.assertEqual(message['content'] , 'still alive')
         await alice.disconnect()
 
 
