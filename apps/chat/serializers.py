@@ -6,9 +6,16 @@ from apps.users.models import User
 class RoomSerializer(serializers.ModelSerializer):
     # current members of the chat
     members = UserSerializer(many=True , read_only=True)
+    # the most recent message , null if nobody sent anything yet
+    last_message = serializers.SerializerMethodField()
     class Meta:
         model = Room
-        fields = ('id' , 'name' , 'members' , 'is_dm' , 'created_at')
+        fields = ('id' , 'name' , 'members' , 'is_dm' , 'created_at' , 'last_message')
+
+    def get_last_message(self , obj):
+        # fetched in the query itself (check for_user in models.py)
+        message = obj.last_messages[0] if obj.last_messages else None
+        return MessageSerializer(message , context=self.context).data if message else None
 
 
 

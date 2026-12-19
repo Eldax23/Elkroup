@@ -16,7 +16,7 @@ class RoomListView(generics.ListAPIView):
 
     def get_queryset(self):
         # only list the rooms that the current user is a member of
-        return Room.objects.filter(members=self.request.user)
+        return Room.for_user(self.request.user)
 
 
 class RoomDetailView(generics.RetrieveAPIView):
@@ -24,7 +24,7 @@ class RoomDetailView(generics.RetrieveAPIView):
 
     def get_queryset(self):
         # only get the room which the user who issued the request are part of
-        return Room.objects.filter(members=self.request.user)
+        return Room.for_user(self.request.user)
     
 
 class MessageHistoryView(generics.ListAPIView):
@@ -54,6 +54,9 @@ def create_dm(request):
     
     room , created = Room.get_or_create_dm(request.user , target)
 
+    # fetch it again with its members and last message
+    room = Room.for_user(request.user).get(pk=room.pk)
+
     return Response(
         RoomSerializer(room , context={'request':request}).data,
         status=201 if created else 200
@@ -73,6 +76,8 @@ def create_group(request):
     room = Room.objects.create(name=name , is_dm=False , created_by=request.user)
 
     room.members.add(request.user , *users)
+
+    room = Room.for_user(request.user).get(pk=room.pk)
 
     return Response(RoomSerializer(room , context={'request':request}).data , status=status.HTTP_201_CREATED)
 

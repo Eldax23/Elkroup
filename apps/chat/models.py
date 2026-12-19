@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Coalesce
 from apps.users.models import User
 
 # Create your models here.
@@ -27,6 +28,18 @@ class Room(models.Model):
 
     def __str__(self):
         return f"Room: {self.name}" if self.name else f"DM Room {self.pk}"
+
+    @classmethod
+    def for_user(cls , user):
+        # the rooms of this user with their members and last message
+        # rooms with the most recent activity come first
+        last_message = Message.objects.select_related('sender').order_by('-created_at' , '-id')[:1]
+        return cls.objects.filter(members=user).annotate(
+            last_activity=Coalesce(models.Max('messages__created_at') , 'created_at')
+        ).prefetch_related(
+            'members',
+            models.Prefetch('messages' , queryset=last_message , to_attr='last_messages')
+        ).order_by('-last_activity')
 
     @classmethod
     def get_or_create_dm(cls , user_a , user_b):
