@@ -102,7 +102,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
                 'type': 'typing_indicator',
                 'user_id': self.user.id,
                 'username': self.user.username,
-                'is_typing': True
+                'is_typing': bool(data.get('is_typing' , True))
             })
         
         elif msg_type == 'edit':
