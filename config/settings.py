@@ -64,7 +64,7 @@ CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [("127.0.0.1", 6379)],
+            "hosts": [(os.getenv('REDIS_HOST' , '127.0.0.1'), 6379)],
         },
     }
 }
@@ -123,7 +123,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': os.getenv('DB_PATH' , BASE_DIR / 'db.sqlite3'),
     }
 }
 
@@ -169,7 +169,7 @@ STATIC_URL = 'static/'
 
 # Uploaded files (profile pictures , post images)
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = os.getenv('MEDIA_ROOT' , BASE_DIR / 'media')
 
 # Logging Configuration
 LOGGING = {
