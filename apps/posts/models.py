@@ -1,21 +1,36 @@
 from django.db import models
+from django.db.models.functions import Coalesce
 from apps.users.models import User
 
 # Create your models here.
+
+# counts the likes or comments of a post in a separate subquery , so they don't multiply each other
+def count_rows(model):
+    rows = model.objects.filter(post=models.OuterRef('pk')).order_by().values('post')
+    count = rows.annotate(total=models.Count('pk')).values('total')
+    return Coalesce(models.Subquery(count) , 0)
+
+
+class PostQuerySet(models.QuerySet):
+    # fetch everything needed to show the posts to this user in a single query
+    # (author , likes count , comments count , whether he liked the post or not)
+    def with_details(self , user):
+        likes = Like.objects.filter(post=models.OuterRef('pk') , user=user)
+        return self.select_related('author').annotate(
+            likes_count=count_rows(Like),
+            comments_count=count_rows(Comment),
+            is_liked=models.Exists(likes)
+        )
+
+
 class Post(models.Model):
     author = models.ForeignKey(User , on_delete=models.CASCADE)
     content = models.TextField()
     image = models.ImageField(upload_to='posts_pics/' , blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    @property
-    def likes_count(self):
-        return self.likes.count()
-    
-    @property
-    def comments_count(self):
-        return self.comments.count()
-    
+    objects = PostQuerySet.as_manager()
+
     def __str__(self):
         return f"author: {self.author} posted {self.content}"
 

@@ -23,22 +23,16 @@ class FeedView(generics.ListAPIView):
         # get the currently logged in user
         user = self.request.user
 
-        # get every follow object with this user as the follower
-        followings = user.following.all()
-
-        # extract those people that our user follows
-        followed_users = [f.following for f in followings]
-
-        # get the posts of those people
-        posts = Post.objects.filter(author__in=followed_users)
-        return posts
+        # get the posts of the people that our user follows
+        return Post.objects.filter(author__followers__follower=user).with_details(user)
 
 
 # DiscoverView (get all posts whether u follow them or not)
 class DiscoverView(generics.ListAPIView):
     serializer_class = PostSerializer
     pagination_class = FeedPagination
-    queryset = Post.objects.all()
+    def get_queryset(self):
+        return Post.objects.with_details(self.request.user)
 
 
 
@@ -53,13 +47,7 @@ class PostListCreateAPIView(generics.ListCreateAPIView):
         return PostSerializer
    
     def get_queryset(self):
-        return Post.objects.all()
-    
-    def get_permissions(self):
-        if self.request.method == 'POST':
-            return [permissions.IsAuthenticated()]
-        
-        return [permissions.AllowAny()]
+        return Post.objects.with_details(self.request.user)
     
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -67,6 +55,8 @@ class PostListCreateAPIView(generics.ListCreateAPIView):
         # adding 'author' since its not included in the CreatePostSerializer
         # and setting it to the current user
         post = serializer.save(author=self.request.user)
+        # fetch it again with the likes , comments count
+        post = Post.objects.with_details(request.user).get(pk=post.pk)
         return Response(PostSerializer(post , context={'request': request}).data , status.HTTP_201_CREATED)
     
     def perform_create(self, serializer):
@@ -76,8 +66,10 @@ class PostListCreateAPIView(generics.ListCreateAPIView):
 
 # allows the currently logged in user to delete , edit his own post
 class PostDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Post.objects.all()
     serializer_class = PostSerializer
+    def get_queryset(self):
+        return Post.objects.with_details(self.request.user)
+
     def get_permissions(self):
         if self.request.method in ('PUT' , 'PATCH' , 'DELETE'):
             return [permissions.IsAuthenticated() , IsOwner()]
@@ -91,7 +83,7 @@ class UserPostsView(generics.ListAPIView):
     pagination_class = FeedPagination
     def get_queryset(self):
         user = get_object_or_404(User , username=self.kwargs['username'])
-        return Post.objects.filter(author=user).all()
+        return Post.objects.filter(author=user).with_details(self.request.user)
     
 
 
@@ -112,11 +104,11 @@ def like_toggle(request , pk):
     # meaning he already liked this post and wants to remove it
     if like:
         like.delete()
-        return Response({"liked": False , "likes_count": post.likes_count} , status=status.HTTP_200_OK)
+        return Response({"liked": False , "likes_count": post.likes.count()} , status=status.HTTP_200_OK)
     
     # he didn't like this post and wants to like
     Like.objects.create(user=request.user , post=post)
-    return Response({"liked": True , "likes_count": post.likes_count} , status=status.HTTP_200_OK)
+    return Response({"liked": True , "likes_count": post.likes.count()} , status=status.HTTP_200_OK)
 
 
 
