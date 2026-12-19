@@ -23,6 +23,8 @@ from .serializers import UserSerializer , RegisterSerializer , UpdateProfileSeri
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
+    # a new user doesn't have a token yet
+    permission_classes = [permissions.AllowAny]
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
