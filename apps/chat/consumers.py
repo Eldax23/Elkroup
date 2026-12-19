@@ -107,9 +107,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
         
         elif msg_type == 'edit':
             msg_id = data.get('message_id')
-            newMessage = data.get('new_message')
-            if msg_id:
-                msg = await self.edit_message_in_db(msg_id=msg_id , newMessage=newMessage)
+            newMessage = self.clean_content(data.get('new_message'))
+            if isinstance(msg_id , int) and newMessage:
+                edited = await self.edit_message_in_db(msg_id=msg_id , newMessage=newMessage)
+                if not edited:
+                    await self.send_error('You can only edit your own messages.')
+                    return
+
                 # triggers the message_edited event handler
                 await self.channel_layer.group_send(self.room_group , {
                     'type': 'message_edited',
@@ -117,10 +121,14 @@ class ChatConsumer(AsyncWebsocketConsumer):
                     'new_message': newMessage
                 })
 
-        elif msg_type == 'deleted':
+        elif msg_type in ('delete' , 'deleted'):
             msg_id = data.get('message_id')
-            if msg_id:
-                await self.delete_message_in_db(msg_id=msg_id)
+            if isinstance(msg_id , int):
+                deleted = await self.delete_message_in_db(msg_id=msg_id)
+                if not deleted:
+                    await self.send_error('You can only delete your own messages.')
+                    return
+
                 # triggers the message_deleted event handler
                 await self.channel_layer.group_send(self.room_group , {
                     'type': 'message_deleted',
@@ -196,7 +204,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def edit_message_in_db(self , msg_id , newMessage):
         try: 
-            message = Message.objects.get(pk=msg_id , sender=self.user)
+            # the message must be in this room and sent by this user
+            message = Message.objects.get(pk=msg_id , room_id=self.room_id , sender=self.user)
             message.content = newMessage
             message.save()
             return True
@@ -206,7 +215,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def delete_message_in_db(self , msg_id):
         try:
-            message = Message.objects.get(pk=msg_id , sender=self.user)
+            message = Message.objects.get(pk=msg_id , room_id=self.room_id , sender=self.user)
             message.delete()
             return True
         except Message.DoesNotExist:
