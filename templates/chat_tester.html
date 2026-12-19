@@ -247,7 +247,9 @@
     let ws = null;
 
     function setStatus(text) {
-      statusEl.innerHTML = 'Status: <b>' + text + '</b>';
+      const value = document.createElement('b');
+      value.textContent = text;
+      statusEl.replaceChildren('Status: ', value);
     }
 
     function addSystem(text) {
@@ -263,7 +265,10 @@
       line.className = 'msg';
       const sender = payload.sender || payload.username || 'unknown';
       const body = payload.content || JSON.stringify(payload);
-      line.innerHTML = '<strong>' + sender + '</strong>: ' + body;
+      // using textContent so html inside messages never gets executed
+      const name = document.createElement('strong');
+      name.textContent = sender;
+      line.append(name, ': ' + body);
       if (payload.created_at) {
         const info = document.createElement('small');
         info.textContent = 'at ' + payload.created_at;
