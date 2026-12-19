@@ -117,7 +117,7 @@ def follow_toggle(request , username):
     
     # meaning he tried to follow himself
     if person_to_follow == request.user:
-        return Response({"detail": "you can't follow yourself"})
+        return Response({"detail": "you can't follow yourself"} , status=status.HTTP_400_BAD_REQUEST)
     
     # check if he is already following
     follow = Follow.objects.filter(follower=request.user ,
