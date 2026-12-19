@@ -3,7 +3,7 @@ from django.shortcuts import render , get_object_or_404
 from rest_framework import generics , status , permissions
 from rest_framework.decorators import api_view , permission_classes
 from rest_framework.response import Response
-from .serializers import RoomSerializer , MessageSerializer , CreateDMSerializer
+from .serializers import RoomSerializer , MessageSerializer , CreateDMSerializer , CreateGroupSerializer
 from .models import Room
 from .pagination import MessagePagination
 from apps.users.models import User
@@ -63,17 +63,11 @@ def create_dm(request):
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 def create_group(request):
-    # extract group name from the body of the request
-    name = request.data.get('name' , '').strip()
-    # extract usernames of members in the chat
-    usernames = request.data.get('members' , [])
-
-    if not name:
-        return Response({'detail': 'you must provide a group name'} , status=status.HTTP_400_BAD_REQUEST)
-
-    
-    # get the instances of these users from the db
-    users = User.objects.filter(username__in=usernames)
+    # validate the group name and get the members from their usernames
+    serializer = CreateGroupSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    name = serializer.validated_data['name']
+    users = serializer.validated_data['members']
 
     # create a room for them
     room = Room.objects.create(name=name , is_dm=False , created_by=request.user)

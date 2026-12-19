@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from .models import Message , Room
 from apps.users.serializers import UserSerializer
+from apps.users.models import User
 
 class RoomSerializer(serializers.ModelSerializer):
     # current members of the chat
@@ -22,3 +23,19 @@ class MessageSerializer(serializers.ModelSerializer):
 
 class CreateDMSerializer(serializers.Serializer):
     username = serializers.CharField()
+
+
+class CreateGroupSerializer(serializers.Serializer):
+    # same max length as the name in the Room model
+    name = serializers.CharField(max_length=50)
+    # usernames of the members
+    members = serializers.ListField(child=serializers.CharField() , default=list)
+
+    def validate_members(self , usernames):
+        users = list(User.objects.filter(username__in=usernames))
+        unknown = set(usernames) - {user.username for user in users}
+        if unknown:
+            raise serializers.ValidationError(f"users not found: {', '.join(sorted(unknown))}")
+
+        # return the actual users instead of their usernames
+        return users
