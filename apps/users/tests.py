@@ -1,3 +1,52 @@
-from django.test import TestCase
+from rest_framework.test import APITestCase
+from .models import User , Follow
 
-# Create your tests here.
+
+class UserTests(APITestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+        self.bob = User.objects.create_user(username='bob' , email='bob@example.com' , password='StrongPass123!')
+        self.client.force_authenticate(self.alice)
+
+    def test_register_and_login_without_a_token(self):
+        self.client.force_authenticate(None)
+        data = {'username': 'carol' , 'email': 'carol@example.com' , 'password': 'StrongPass123!'}
+        self.assertEqual(self.client.post('/api/auth/register/' , data).status_code , 201)
+        self.assertEqual(self.client.post('/api/auth/login/' , data).status_code , 200)
+
+    def test_anonymous_users_get_401(self):
+        self.client.force_authenticate(None)
+        for url in ('/api/users/myprofile/' , '/api/users/bob/' , '/api/users/?search=bob'):
+            self.assertEqual(self.client.get(url).status_code , 401 , url)
+
+    def test_email_is_only_visible_to_its_owner(self):
+        self.assertEqual(self.client.get('/api/users/myprofile/').data['email'] , 'alice@example.com')
+        self.assertNotIn('email' , self.client.get('/api/users/bob/').data)
+
+    def test_patch_profile(self):
+        res = self.client.patch('/api/users/myprofile/' , {'bio': 'hello' , 'email': 'new@example.com'})
+        self.assertEqual(res.status_code , 200)
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.bio , 'hello')
+        self.assertEqual(self.alice.email , 'alice@example.com')
+
+    def test_follow_info(self):
+        self.assertEqual(self.client.post('/api/users/bob/follow/').data , {'following': True})
+        Follow.objects.create(follower=self.bob , following=self.alice)
+
+        profile = self.client.get('/api/users/bob/').data
+        self.assertEqual((profile['followers_count'] , profile['following_count']) , (1 , 1))
+        self.assertTrue(profile['is_following'])
+        self.assertEqual(self.client.get('/api/users/myprofile/').data['followers_count'] , 1)
+
+        self.assertEqual([u['username'] for u in self.client.get('/api/users/bob/followers/').data] , ['alice'])
+        self.assertEqual([u['username'] for u in self.client.get('/api/users/bob/following/').data] , ['alice'])
+
+        self.assertEqual(self.client.post('/api/users/bob/follow/').data , {'following': False})
+
+    def test_cannot_follow_yourself(self):
+        self.assertEqual(self.client.post('/api/users/alice/follow/').status_code , 400)
+
+    def test_search(self):
+        self.assertEqual([u['username'] for u in self.client.get('/api/users/?search=BO').data] , ['bob'])
+        self.assertEqual(self.client.get('/api/users/').data , [])
