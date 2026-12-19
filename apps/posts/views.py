@@ -141,7 +141,7 @@ class CommentDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = CommentSerializer
 
     def get_permissions(self):
-        if self.request.method in ('PUT' , 'DELETE'):
+        if self.request.method in ('PUT' , 'PATCH' , 'DELETE'):
             return [permissions.IsAuthenticated() , IsOwner()]
         
         return [permissions.IsAuthenticated()]
