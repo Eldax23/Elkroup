@@ -1,3 +1,104 @@
-from django.test import TestCase
+import io
+import tempfile
 
-# Create your tests here.
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError , transaction
+from django.test import override_settings
+from rest_framework.test import APITestCase
+
+from apps.users.models import User , Follow
+from .models import Post , Comment , Like
+
+
+class PostTests(APITestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+        self.bob = User.objects.create_user(username='bob' , email='bob@example.com' , password='StrongPass123!')
+        self.post = Post.objects.create(author=self.bob , content='hello')
+        self.url = f'/api/posts/{self.post.pk}/'
+        self.client.force_authenticate(self.alice)
+
+    def test_anonymous_users_get_401(self):
+        self.client.force_authenticate(None)
+        for url in ('/api/feed/' , '/api/discover/' , '/api/posts/' , self.url):
+            self.assertEqual(self.client.get(url).status_code , 401 , url)
+
+    def test_get_post(self):
+        data = self.client.get(self.url).data
+        self.assertIn('created_at' , data)
+        self.assertNotIn('email' , data['author'])
+        self.assertFalse(data['is_owner'])
+
+    def test_only_the_author_can_change_a_post(self):
+        self.assertEqual(self.client.patch(self.url , {'content': 'x'}).status_code , 403)
+        self.assertEqual(self.client.delete(self.url).status_code , 403)
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.client.patch(self.url , {'content': 'x'}).data['content'] , 'x')
+        self.assertEqual(self.client.delete(self.url).status_code , 204)
+
+    def test_create_post_with_image(self):
+        file = io.BytesIO()
+        Image.new('RGB' , (2 , 2)).save(file , 'PNG')
+        image = SimpleUploadedFile('pic.png' , file.getvalue() , 'image/png')
+        with tempfile.TemporaryDirectory() as folder , override_settings(MEDIA_ROOT=folder):
+            res = self.client.post('/api/posts/' , {'content': 'pic' , 'image': image} , format='multipart')
+        self.assertEqual(res.status_code , 201)
+        self.assertEqual(res.data['likes_count'] , 0)
+        self.assertIn('/media/posts_pics/' , res.data['image'])
+
+    def test_feed_only_has_followed_users(self):
+        self.assertEqual(self.client.get('/api/feed/').data['results'] , [])
+        Follow.objects.create(follower=self.alice , following=self.bob)
+        self.assertEqual(len(self.client.get('/api/feed/').data['results']) , 1)
+
+    def test_posts_are_fetched_in_one_query(self):
+        for i in range(5):
+            post = Post.objects.create(author=self.bob , content=str(i))
+            Like.objects.create(user=self.alice , post=post)
+        with self.assertNumQueries(1):
+            self.client.get('/api/discover/')
+
+    def test_like_toggle(self):
+        Comment.objects.create(post=self.post , author=self.bob , content='1')
+        Comment.objects.create(post=self.post , author=self.bob , content='2')
+        self.assertEqual(self.client.post(self.url + 'like/').data , {'liked': True , 'likes_count': 1})
+        data = self.client.get(self.url).data
+        self.assertEqual((data['likes_count'] , data['comments_count'] , data['is_liked']) , (1 , 2 , True))
+        self.assertEqual(self.client.post(self.url + 'like/').data , {'liked': False , 'likes_count': 0})
+
+    def test_duplicate_likes_are_rejected(self):
+        Like.objects.create(user=self.alice , post=self.post)
+        with self.assertRaises(IntegrityError) , transaction.atomic():
+            Like.objects.create(user=self.alice , post=self.post)
+
+    def test_only_the_author_can_change_a_comment(self):
+        comment = Comment.objects.create(post=self.post , author=self.bob , content='mine')
+        url = f'/api/comments/{comment.pk}/'
+        self.assertEqual(self.client.patch(url , {'content': 'x'}).status_code , 403)
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.client.patch(url , {'content': 'x'}).status_code , 200)
+
+    def test_replies(self):
+        url = self.url + 'comments/'
+        top = self.client.post(url , {'content': 'top'}).data['id']
+        reply = self.client.post(url , {'content': 'reply' , 'parent': top}).data
+        self.assertEqual(reply['parent'] , top)
+        # replying to a reply goes under the same top-level comment
+        nested = self.client.post(url , {'content': 'nested' , 'parent': reply['id']}).data
+        self.assertEqual(nested['parent'] , top)
+
+        with self.assertNumQueries(2):
+            comments = self.client.get(url).data
+        self.assertEqual([r['content'] for r in comments[0]['replies']] , ['reply' , 'nested'])
+
+        other = Post.objects.create(author=self.bob , content='other')
+        res = self.client.post(f'/api/posts/{other.pk}/comments/' , {'content': 'x' , 'parent': top})
+        self.assertEqual(res.status_code , 400)
+
+    def test_comment_parent_cannot_be_changed(self):
+        first = Comment.objects.create(post=self.post , author=self.alice , content='1')
+        second = Comment.objects.create(post=self.post , author=self.alice , content='2')
+        self.client.patch(f'/api/comments/{second.pk}/' , {'parent': first.pk})
+        second.refresh_from_db()
+        self.assertIsNone(second.parent)
