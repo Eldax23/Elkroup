@@ -34,14 +34,19 @@ jobs:
       - run: ruff check --output-format=github .
 
   migrations:
-    name: Migrations
+    name: Migrations (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest and newest python install different django versions
+        python: ['3.10', '3.14']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.14'
+          python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: requirements.txt
       - run: pip install -r requirements.txt
