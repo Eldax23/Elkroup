@@ -43,6 +43,12 @@ class Like(models.Model):
     user = models.ForeignKey(User , on_delete=models.CASCADE , related_name='likes')
     post = models.ForeignKey(Post , on_delete=models.CASCADE , related_name='likes')
 
+    class Meta:
+        # a user can only like a post once
+        constraints = [
+            models.UniqueConstraint(fields=['user' , 'post'] , name='unique_like')
+        ]
+
     def __str__(self):
         return f"{self.user.username} liked {self.post.pk}"
 

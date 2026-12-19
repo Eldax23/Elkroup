@@ -107,7 +107,7 @@ def like_toggle(request , pk):
         return Response({"liked": False , "likes_count": post.likes.count()} , status=status.HTTP_200_OK)
     
     # he didn't like this post and wants to like
-    Like.objects.create(user=request.user , post=post)
+    Like.objects.get_or_create(user=request.user , post=post)
     return Response({"liked": True , "likes_count": post.likes.count()} , status=status.HTTP_200_OK)
 
 
