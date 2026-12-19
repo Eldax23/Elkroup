@@ -130,7 +130,7 @@ def follow_toggle(request , username):
     
 
     # otherwise he wants to follow the person   
-    Follow.objects.create(follower=request.user , following=person_to_follow)
+    Follow.objects.get_or_create(follower=request.user , following=person_to_follow)
     return Response({'following': True})
 
 
