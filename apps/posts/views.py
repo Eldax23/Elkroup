@@ -1,3 +1,4 @@
+from django.db.models import Prefetch
 from django.shortcuts import render , get_object_or_404
 from rest_framework import generics , status , permissions
 from rest_framework.response import Response
@@ -118,7 +119,11 @@ class CommentListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = CommentSerializer
     def get_queryset(self):
-        return Comment.objects.filter(post_id=self.kwargs['pk'] , parent=None).all()
+        # replies are fetched with their authors to avoid a query for each comment
+        replies = Comment.objects.select_related('author').order_by('created_at')
+        return Comment.objects.filter(post_id=self.kwargs['pk'] , parent=None).select_related('author').prefetch_related(
+            Prefetch('replies' , queryset=replies)
+        ).order_by('created_at')
     
     def perform_create(self, serializer):
         # just checking if the post actually exists before creating a comment
