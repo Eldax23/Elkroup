@@ -30,8 +30,22 @@ class UserSerializer(serializers.ModelSerializer):
                   , 'created_at')
 
 
+# user info with the follow details , these are calculated in the query (check with_follow_info in models.py)
+class ProfileSerializer(UserSerializer):
+    followers_count = serializers.ReadOnlyField()
+    following_count = serializers.ReadOnlyField()
+    # determines if the current user follows this user or not
+    is_following = serializers.ReadOnlyField()
+
+    class Meta(UserSerializer.Meta):
+        fields = UserSerializer.Meta.fields + ('followers_count' , 'following_count' , 'is_following')
+
+
 # info of the currently logged in user , he is the only one who can see his email
 class MyProfileSerializer(UserSerializer):
+    followers_count = serializers.IntegerField(source='followers.count' , read_only=True)
+    following_count = serializers.IntegerField(source='following.count' , read_only=True)
+
     class Meta(UserSerializer.Meta):
-        fields = UserSerializer.Meta.fields + ('email',)
+        fields = UserSerializer.Meta.fields + ('email' , 'followers_count' , 'following_count')
         

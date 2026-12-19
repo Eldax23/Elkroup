@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 
 from .models import User , Follow
 
-from .serializers import UserSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer
+from .serializers import RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
 
 
 
@@ -100,10 +100,12 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
 
 
 class UserProfileView(generics.RetrieveAPIView):
-    queryset = User.objects.all()
-    serializer_class = UserSerializer
+    serializer_class = ProfileSerializer
     permission_classes = [permissions.IsAuthenticated]
     lookup_field = 'username'
+
+    def get_queryset(self):
+        return User.with_follow_info(self.request.user)
 
 
 
@@ -140,8 +142,8 @@ def follow_toggle(request , username):
 def followers_list(request , username):
     user = get_object_or_404(User , username=username)
     # go to the follow table and fetch all the people that are following this user
-    followers = User.objects.filter(following__following=user)
-    serializer = UserSerializer(followers , many=True, context={'request':request})
+    followers = User.with_follow_info(request.user).filter(pk__in=user.followers.values('follower'))
+    serializer = ProfileSerializer(followers , many=True, context={'request':request})
     return Response(serializer.data)
 
 
@@ -149,6 +151,6 @@ def followers_list(request , username):
 @permission_classes([permissions.IsAuthenticated])
 def following_list(request , username):
     user = get_object_or_404(User , username=username)
-    following = User.objects.filter(followers__follower=user)
-    serializer = UserSerializer(following,many=True, context={'request':request})
+    following = User.with_follow_info(request.user).filter(pk__in=user.following.values('following'))
+    serializer = ProfileSerializer(following,many=True, context={'request':request})
     return Response(serializer.data)

@@ -2,6 +2,15 @@ from django.db import models
 
 # Create your models here.
 from django.contrib.auth.models import AbstractUser
+from django.db.models.functions import Coalesce
+
+
+# counts the rows of a model that point to the current object through the given field
+# each count is a separate subquery , so they don't multiply each other
+def count_rows(model , field):
+    rows = model.objects.filter(**{field: models.OuterRef('pk')}).order_by().values(field)
+    count = rows.annotate(total=models.Count('pk')).values('total')
+    return Coalesce(models.Subquery(count) , 0)
 
 
 class User(AbstractUser):
@@ -13,16 +22,15 @@ class User(AbstractUser):
     USERNAME_FIELD =  'email'
     REQUIRED_FIELDS = ['username']
 
-    # we now add 2 properties to show following , followers count
-    # they are more like shortcuts to get followers,folowing count easily
-
-    @property
-    def get_followers_count(self):
-        return self.followers.count()
-    
-    @property
-    def get_following_count(self):
-        return self.following.count()
+    # adds the follow info of each user , from the point of view of the current user
+    @classmethod
+    def with_follow_info(cls , current_user):
+        my_follows = Follow.objects.filter(follower=current_user , following=models.OuterRef('pk'))
+        return cls.objects.annotate(
+            followers_count=count_rows(Follow , 'following'),
+            following_count=count_rows(Follow , 'follower'),
+            is_following=models.Exists(my_follows)
+        )
 
 # each User uploads -> many posts (one to many)
 
