@@ -57,20 +57,30 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_discard(self.room_group , self.channel_name)
 
 
-    async def receive(self, text_data):
+    async def send_error(self , detail):
+        await self.send(text_data=json.dumps({
+            'type': 'error',
+            'detail': detail
+        }))
+
+
+    async def receive(self, text_data=None, bytes_data=None):
         try:
-            data = json.loads(text_data)
+            data = json.loads(text_data or '')
         except json.JSONDecodeError:
-            await self.send(text_data=json.dumps({
-                'type': 'error',
-                'detail': 'Invalid JSON payload.'
-            }))
+            await self.send_error('Invalid JSON payload.')
             return
+
+        # the payload must be a json object (not a list , number ...)
+        if not isinstance(data , dict):
+            await self.send_error('Invalid JSON payload.')
+            return
+
         # get type of message , chat_message , edit_message , delete_message
         msg_type = data.get('type')
 
         if msg_type == 'message':
-            content = (data.get('content') or '').strip()
+            content = self.clean_content(data.get('content'))
 
             if not content:
                 # user sent an empty message
@@ -120,6 +130,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
 
         
+    # returns the stripped text , or an empty string if its not a text
+    def clean_content(self , content):
+        return content.strip() if isinstance(content , str) else ''
+
+
 # ----------------------------- event handlers ----------------------------
 
     async def chat_message(self , event):
