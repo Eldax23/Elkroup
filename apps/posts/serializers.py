@@ -44,9 +44,23 @@ class CommentSerializer(serializers.ModelSerializer):
         fields = ('id',  'author' , 'content' , 'replies' , 'parent' , 'created_at')
         read_only_fields = ('id' , 'author' , 'created_at')
 
+    def validate_parent(self , parent):
+        # a comment can't be moved under another comment after creating it
+        if self.instance is not None:
+            return self.instance.parent
+
+        if parent is None:
+            return None
+
+        if parent.post_id != self.context['view'].kwargs['pk']:
+            raise serializers.ValidationError('the parent comment belongs to another post')
+
+        # replies are only one level deep , so replying to a reply goes under the same top-level comment
+        return parent.parent or parent
+
     def get_replies(self , obj):
         # only get replies for top-level comments
-        if obj.parent is None:
+        if obj.parent_id is None:
             return CommentSerializer(obj.replies.all() , many=True , context=self.context).data
         
         return []
