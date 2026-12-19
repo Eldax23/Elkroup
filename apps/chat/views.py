@@ -12,7 +12,10 @@ from apps.users.models import User
 # list all available rooms
 class RoomListView(generics.ListAPIView):
     serializer_class = RoomSerializer
-    queryset = Room.objects.all()
+
+    def get_queryset(self):
+        # only list the rooms that the current user is a member of
+        return Room.objects.filter(members=self.request.user)
 
 
 class RoomDetailView(generics.RetrieveAPIView):
