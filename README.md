@@ -137,6 +137,22 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 
 ## Getting Started
 
+### Run with Docker
+
+The easiest way to run the backend, it only needs Docker:
+
+```bash
+cp .env.example .env
+# Edit .env with your secret key
+docker compose up --build
+```
+
+The API is now on `http://127.0.0.1:8000`. If the port is already used, pick another one with `BACKEND_PORT=8001 docker compose up`.
+
+The database and the uploaded files are kept in a volume. Use `docker compose down` to stop the app, or `docker compose down -v` to delete its data too.
+
+To run it without Docker, follow the steps below.
+
 ### Prerequisites
 
 - Python 3.10+
