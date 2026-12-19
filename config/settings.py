@@ -128,6 +128,9 @@ DATABASES = {
 }
 
 
+# same type that the migrations use , older django versions have a different default
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
 AUTH_USER_MODEL = 'users.User'
 
 
