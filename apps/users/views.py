@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 
 from .models import User , Follow
 
-from .serializers import UserSerializer , RegisterSerializer , UpdateProfileSerializer
+from .serializers import UserSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer
 
 
 
@@ -35,7 +35,7 @@ class RegisterView(generics.CreateAPIView):
         access = refresh.access_token
         return Response({
             # serialize the current user and return it in the response.
-            'user': UserSerializer(user , context={'request': request}).data,
+            'user': MyProfileSerializer(user , context={'request': request}).data,
             'tokens': {
                 'refresh': f"{refresh}",
                 'access': f"{access}"
@@ -81,12 +81,12 @@ class UpdateProfileView(generics.UpdateAPIView):
 class MyProfileView(generics.RetrieveUpdateAPIView):
     def get_serializer_class(self):
         # we check the request type
-        if(self.request.method == 'PUT'):
-            # if its a PUT request then we use the appropriate serializer
+        if self.request.method in ('PUT' , 'PATCH'):
+            # if its an update request then we use the appropriate serializer
             return UpdateProfileSerializer
         
-        # otherwise since its not a PUT request we just want the details
-        return UserSerializer
+        # otherwise since its not an update request we just want the details
+        return MyProfileSerializer
     
 
     # we override the get_object method to automatically detect the 

@@ -22,9 +22,16 @@ class UpdateProfileSerializer(serializers.ModelSerializer):
         fields = ('username' , 'bio' , 'profile_pic')
 
 
+# public info of a user (what other users can see)
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ('id' , 'email' , 'username' , 'bio' , 'profile_pic'
+        fields = ('id' , 'username' , 'bio' , 'profile_pic'
                   , 'created_at')
+
+
+# info of the currently logged in user , he is the only one who can see his email
+class MyProfileSerializer(UserSerializer):
+    class Meta(UserSerializer.Meta):
+        fields = UserSerializer.Meta.fields + ('email',)
         
