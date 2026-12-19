@@ -23,12 +23,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
         logger.info(f"User {self.user.id} ({self.user.username}) connecting to chat")
         
         self.room_id = self.scope['url_route']['kwargs']['room_id']
-        self.room_group = f'room__{self.room_id}'
-
         # check if the user belongs to the conversation
         if not await self.is_member():
             await self.close()
             return
+
+        # only set after the check , so rejected users don't trigger presence on disconnect
+        self.room_group = f'room__{self.room_id}'
 
         # adding the connection to the room
         await self.channel_layer.group_add(self.room_group , self.channel_name)
@@ -40,7 +41,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
             'type': 'presence',
             'user_id': self.user.id,
             'username': self.user.username,
-            'online': True
+            'online': True,
+            'reply_to': self.channel_name
         })
 
     
@@ -48,13 +50,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
     # which also triggers the presence event handler
     async def disconnect(self, code):
         if hasattr(self,'room_group'):
+            await self.channel_layer.group_discard(self.room_group , self.channel_name)
             await self.channel_layer.group_send(self.room_group , {
                 'type': 'presence',
                 'user_id': self.user.id,
                 'username': self.user.username,
                 'online': False
             })
-            await self.channel_layer.group_discard(self.room_group , self.channel_name)
 
 
     async def send_error(self , detail):
@@ -186,6 +188,22 @@ class ChatConsumer(AsyncWebsocketConsumer):
             'username': event['username'],
             'online': event['online']
         }))
+
+        me = {
+            'type': 'presence',
+            'user_id': self.user.id,
+            'username': self.user.username,
+            'online': True
+        }
+
+        # somebody just joined , so tell him that this user is already online
+        reply_to = event.get('reply_to')
+        if reply_to and reply_to != self.channel_name:
+            await self.channel_layer.send(reply_to , me)
+
+        # this user closed one of his tabs but he is still connected from this one
+        if not event['online'] and event['user_id'] == self.user.id:
+            await self.channel_layer.group_send(self.room_group , me)
 
 
     # check whether a user a member of this room or no
