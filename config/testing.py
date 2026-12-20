@@ -1,5 +1,8 @@
+import io
 from threading import Barrier , Thread
 
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 
 
@@ -24,3 +27,18 @@ def run_together(function , times=8):
     for thread in threads:
         thread.join()
     return results
+
+
+# an image file that can be uploaded
+def photo(file_format='PNG' , size=(4 , 2) , exif=None):
+    file = io.BytesIO()
+    Image.new('RGB' , size).save(file , file_format , **({'exif': exif} if exif else {}))
+    return SimpleUploadedFile(f'home.{file_format.lower()}' , file.getvalue() , f'image/{file_format.lower()}')
+
+
+# the hidden info of a rotated photo that was taken at some location
+def location_exif():
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    exif.get_ifd(0x8825).update({1: 'N' , 2: (30.0 , 2.0 , 0.0)})
+    return exif
