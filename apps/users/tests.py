@@ -50,3 +50,8 @@ class UserTests(APITestCase):
     def test_search(self):
         self.assertEqual([u['username'] for u in self.client.get('/api/users/?search=BO').data] , ['bob'])
         self.assertEqual(self.client.get('/api/users/').data , [])
+
+    def test_null_characters_in_the_url_are_rejected(self):
+        for url in ('/api/users/?search=%00' , '/api/users/bob%00/' , '/api/users/bob%00/posts/' , '/api/users/bob%00/followers/'):
+            self.assertEqual(self.client.get(url).status_code , 400 , url)
+        self.assertEqual(self.client.post('/api/users/bob%00/follow/').status_code , 400)
