@@ -97,6 +97,13 @@ class ChatConsumerTests(TransactionTestCase):
             if expected.items() <= event.items():
                 return events
 
+    async def test_characters_that_cannot_be_saved_are_removed(self):
+        alice , _ = await self.join(self.alice)
+        await alice.send_json_to({'type': 'message' , 'content': 'he\x00y\ud800'})
+        events = await self.until(alice , type='message')
+        self.assertEqual(events[-1]['content'] , 'hey')
+        await alice.disconnect()
+
     async def test_outsiders_are_rejected_silently(self):
         alice , _ = await self.join(self.alice)
         carol , connected = await self.join(self.carol)

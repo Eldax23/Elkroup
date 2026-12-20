@@ -142,7 +142,12 @@ class ChatConsumer(AsyncWebsocketConsumer):
         
     # returns the stripped text , or an empty string if its not a text
     def clean_content(self , content):
-        return content.strip() if isinstance(content , str) else ''
+        if not isinstance(content , str):
+            return ''
+
+        # remove what the database can't store (null characters and broken unicode)
+        content = content.replace('\x00' , '').encode('utf-8' , 'ignore').decode()
+        return content.strip()
 
 
 # ----------------------------- event handlers ----------------------------
