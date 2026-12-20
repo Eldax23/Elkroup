@@ -1,4 +1,5 @@
 import io
+import os
 import tempfile
 from unittest import mock
 
@@ -178,3 +179,38 @@ class DuplicateRequestTests(TransactionTestCase):
             res = client.post('/api/posts/' , {'content': 'x' , 'pet_id': pet.pk})
         self.assertEqual((res.status_code , set(res.data)) , (400 , {'pet_id'}))
         self.assertFalse(Post.objects.exists())
+
+
+# the files are only deleted after the transaction ends , which doesn't happen in a normal TestCase
+class DeletedFilesTests(TransactionTestCase):
+    def test_old_images_are_deleted(self):
+        alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+        client = APIClient()
+        client.force_authenticate(alice)
+
+        with tempfile.TemporaryDirectory() as folder , override_settings(MEDIA_ROOT=folder):
+            def files():
+                return [name for _ , _ , names in os.walk(folder) for name in names]
+
+            pk = client.post('/api/posts/' , {'content': 'x' , 'image': photo()} , format='multipart').data['id']
+            first = files()
+            client.patch(f'/api/posts/{pk}/' , {'content': 'same image'})
+            self.assertEqual(files() , first)
+            client.patch(f'/api/posts/{pk}/' , {'image': photo()} , format='multipart')
+            self.assertEqual(len(files()) , 1)
+            self.assertNotEqual(files() , first)
+            client.delete(f'/api/posts/{pk}/')
+            self.assertEqual(files() , [])
+
+            for _ in range(2):
+                client.patch('/api/users/myprofile/' , {'profile_pic': photo()} , format='multipart')
+                self.assertEqual(len(files()) , 1)
+            client.patch('/api/users/myprofile/' , {'profile_pic': None} , format='json')
+            self.assertEqual(files() , [])
+
+            # deleting the account deletes everything that was uploaded
+            client.post('/api/posts/' , {'content': 'x' , 'image': photo()} , format='multipart')
+            client.patch('/api/users/myprofile/' , {'profile_pic': photo()} , format='multipart')
+            self.assertEqual(len(files()) , 2)
+            User.objects.get(pk=alice.pk).delete()
+            self.assertEqual(files() , [])

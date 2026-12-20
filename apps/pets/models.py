@@ -3,11 +3,10 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models , transaction
-from django.db.models.signals import post_delete
-from django.dispatch import receiver
 from django.utils import timezone
 
 from apps.users.models import User
+from config.files import delete_unused_files
 
 
 def not_in_the_future(date):
@@ -113,10 +112,7 @@ class PetPhoto(models.Model):
 
 
 # also runs when the pet itself gets deleted , so its photos don't stay on the disk
-@receiver(post_delete , sender=PetPhoto)
-def delete_photo_file(instance , **kwargs):
-    storage , name = instance.image.storage , instance.image.name
-    transaction.on_commit(lambda: storage.delete(name))
+delete_unused_files(PetPhoto , 'image')
 
 
 # instructions for whoever takes care of the pet
