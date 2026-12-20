@@ -8,3 +8,4 @@ redis
 channels
 channels-redis
 daphne
+psycopg[binary]
