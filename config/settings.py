@@ -180,6 +180,20 @@ STATIC_URL = 'static/'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.getenv('MEDIA_ROOT' , BASE_DIR / 'media')
 
+# Emails
+# printed in the terminal by default , set EMAIL_BACKEND to django.core.mail.backends.smtp.EmailBackend to send them
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND' , 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.getenv('EMAIL_HOST' , 'localhost')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT' , '587'))
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER' , '')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD' , '')
+EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS' , 'True') == 'True'
+EMAIL_TIMEOUT = 10
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL' , 'Elkroup <no-reply@localhost>')
+
+# the page of the frontend that the links in the emails open
+FRONTEND_URL = os.getenv('FRONTEND_URL' , FRONTEND_ORIGINS[0] if FRONTEND_ORIGINS else 'http://localhost:5173').rstrip('/')
+
 # Logging Configuration
 LOGGING = {
     'version': 1,
