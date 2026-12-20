@@ -1,4 +1,7 @@
-from rest_framework.test import APITestCase
+from django.test import TransactionTestCase
+from rest_framework.test import APIClient , APITestCase
+
+from config.testing import run_together
 from .models import User , Follow
 
 
@@ -55,3 +58,19 @@ class UserTests(APITestCase):
         for url in ('/api/users/?search=%00' , '/api/users/bob%00/' , '/api/users/bob%00/posts/' , '/api/users/bob%00/followers/'):
             self.assertEqual(self.client.get(url).status_code , 400 , url)
         self.assertEqual(self.client.post('/api/users/bob%00/follow/').status_code , 400)
+
+
+class DuplicateRequestTests(TransactionTestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+        self.bob = User.objects.create_user(username='bob' , email='bob@example.com' , password='StrongPass123!')
+
+    def test_following_many_times_at_the_same_time(self):
+        def follow():
+            client = APIClient()
+            client.force_authenticate(self.alice)
+            return client.post('/api/users/bob/follow/').data['following']
+
+        # every request switches it , so half of them follow and the other half unfollow
+        self.assertEqual(sorted(run_together(follow)) , [False] * 4 + [True] * 4)
+        self.assertFalse(Follow.objects.exists())
