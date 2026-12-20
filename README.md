@@ -21,6 +21,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 
 ### Auth
 - Register and login with email + password
+- Verify your email with a link, and ask for a new one if it expired
 - JWT access/refresh tokens
 - Token blacklisting on logout
 
@@ -84,6 +85,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 |---|---|---|
 | `id` | integer | primary key |
 | `email` | varchar | unique — used for login |
+| `email_verified` | boolean | set after opening the link from the email |
 | `username` | varchar | unique |
 | `bio` | text | optional |
 | `profile_pic` | varchar | file path, optional |
@@ -263,6 +265,8 @@ POSTGRES_PASSWORD=your-database-password-here
 
 `FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
+Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. While `DEBUG` is on, the verification link is also logged on its own line, ready to copy. The verification link opens `FRONTEND_URL/verify-email?uid=...&token=...`, and the frontend sends `uid` and `token` to `/api/auth/verify-email/`. `FRONTEND_URL` is the first of `FRONTEND_ORIGINS` by default. To send real emails, set the `EMAIL_*` variables from `.env.example`.
+
 ### Running the Tests
 
 ```bash
@@ -303,6 +307,8 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/auth/login/` | `PUBLIC` | Login, returns access + refresh tokens |
 | `POST` | `/api/auth/refresh/` | `PUBLIC` | Exchange a refresh token for a new access token |
 | `POST` | `/api/auth/logout/` | `PRIVATE` | Invalidate the refresh token |
+| `POST` | `/api/auth/verify-email/` | `PUBLIC` | Verify your email — body: `{ "uid": "...", "token": "..." }` from the link |
+| `POST` | `/api/auth/verify-email/resend/` | `PRIVATE` | Send a new link, at most 3 times an hour |
 
 ---
 
