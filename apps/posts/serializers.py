@@ -1,18 +1,41 @@
 from rest_framework import serializers
 from .models import Post , Comment
+from apps.pets.models import Pet
 from apps.users.serializers import UserSerializer
 from config.images import clean_photo
 
+# the basic info of the pet that a post is about
+class PostPetSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Pet
+        fields = ('id' , 'name' , 'species')
+
+
 # used for both creating and updating posts
-class PostImageMixin:
+class WritePostMixin(serializers.Serializer):
+    pet_id = serializers.PrimaryKeyRelatedField(source='pet' , queryset=Pet.objects.all()
+                                                , write_only=True , required=False , allow_null=True)
+
+    def validate_pet_id(self , pet):
+        # the pet could have a new owner now , but its old posts can still be edited
+        if pet is None or (self.instance and self.instance.pet_id == pet.pk):
+            return pet
+
+        if pet.owner_id != self.context['request'].user.pk:
+            raise serializers.ValidationError('you can only post about your own pets')
+
+        return pet
+
     def validate_image(self , image):
         return clean_photo(image) if image else image
 
 
 # main post serializer responsible for showing/updating posts
-class PostSerializer(PostImageMixin , serializers.ModelSerializer):
+class PostSerializer(WritePostMixin , serializers.ModelSerializer):
     # we already have author_id but we need author object 
     author = UserSerializer(read_only=True)
+    # null if the post isn't about a pet
+    pet = PostPetSerializer(read_only=True)
     # these are calculated in the query itself (check with_details in models.py)
     likes_count = serializers.ReadOnlyField()
     comments_count = serializers.ReadOnlyField()
@@ -31,16 +54,16 @@ class PostSerializer(PostImageMixin , serializers.ModelSerializer):
 
     class Meta:
         model = Post
-        fields = ('id','author','content','image','likes_count','comments_count' , 'is_liked' , 'is_owner' , 'created_at')
+        fields = ('id','author','content','image','pet','pet_id','likes_count','comments_count' , 'is_liked' , 'is_owner' , 'created_at')
         read_only_fields = ('id','author','created_at')
 
 
 
 # post serializer for creating new posts
-class CreatePostSerializer(PostImageMixin , serializers.ModelSerializer):
+class CreatePostSerializer(WritePostMixin , serializers.ModelSerializer):
     class Meta:
         model = Post
-        fields = ('id' , 'content' , 'image')
+        fields = ('id' , 'content' , 'image' , 'pet_id')
 
 
 class CommentSerializer(serializers.ModelSerializer):

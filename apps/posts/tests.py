@@ -7,6 +7,7 @@ from django.db import IntegrityError , transaction
 from django.test import TransactionTestCase , override_settings
 from rest_framework.test import APIClient , APITestCase
 
+from apps.pets.models import Pet
 from apps.users.models import User , Follow
 from config.testing import location_exif , photo , run_together
 from .models import Post , Comment , Like
@@ -60,6 +61,35 @@ class PostTests(APITestCase):
             self.assertEqual(self.client.patch(f'/api/posts/{pk}/' , {'image': image} , format='multipart').status_code , 200)
             with Image.open(Post.objects.get(pk=pk).image.path) as saved:
                 self.assertEqual(dict(saved.getexif()) , {})
+
+    def test_posts_about_a_pet(self):
+        mine = Pet.objects.create(owner=self.alice , name='Mishmish' , species='cat')
+        other = Pet.objects.create(owner=self.bob , name='Rex' , species='dog')
+        data = self.client.post('/api/posts/' , {'content': 'nap time' , 'pet_id': mine.pk}).data
+        self.assertEqual(data['pet'] , {'id': mine.pk , 'name': 'Mishmish' , 'species': 'cat'})
+
+        for pet in (other.pk , 9999):
+            self.assertEqual(self.client.post('/api/posts/' , {'content': 'x' , 'pet_id': pet}).status_code , 400)
+            self.assertEqual(self.client.patch(f"/api/posts/{data['id']}/" , {'pet_id': pet}).status_code , 400)
+
+        posts = self.client.get(f'/api/pets/{mine.pk}/posts/').data['results']
+        self.assertEqual([post['id'] for post in posts] , [data['id']])
+        self.assertEqual(self.client.get('/api/pets/9999/posts/').status_code , 404)
+
+        # the old posts can still be edited after the pet gets another owner
+        Pet.objects.filter(pk=mine.pk).update(owner=self.bob)
+        res = self.client.patch(f"/api/posts/{data['id']}/" , {'content': 'edited' , 'pet_id': mine.pk})
+        self.assertEqual((res.status_code , res.data['pet']['id']) , (200 , mine.pk))
+
+        # and they stay after the pet is deleted
+        mine.delete()
+        self.assertIsNone(self.client.get(f"/api/posts/{data['id']}/").data['pet'])
+
+    def test_remove_the_pet_from_a_post(self):
+        pet = Pet.objects.create(owner=self.alice , name='Mishmish' , species='cat')
+        post = Post.objects.create(author=self.alice , content='x' , pet=pet)
+        res = self.client.patch(f'/api/posts/{post.pk}/' , {'pet_id': None} , format='json')
+        self.assertEqual((res.status_code , res.data['pet']) , (200 , None))
 
     def test_feed_only_has_followed_users(self):
         self.assertEqual(self.client.get('/api/feed/').data['results'] , [])

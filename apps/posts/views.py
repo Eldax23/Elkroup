@@ -8,6 +8,7 @@ from .serializers import PostSerializer , CreatePostSerializer , CommentSerializ
 from .models import Post , Like , Comment
 
 
+from apps.pets.models import Pet
 from apps.users.models import User
 from .permissions import IsOwner
 from .pagination import FeedPagination
@@ -89,6 +90,13 @@ class UserPostsView(generics.ListAPIView):
     
 
 
+# all the posts about a specific pet
+class PetPostsView(generics.ListAPIView):
+    serializer_class = PostSerializer
+    pagination_class = FeedPagination
+    def get_queryset(self):
+        pet = get_object_or_404(Pet , pk=self.kwargs['pk'])
+        return Post.objects.filter(pet=pet).with_details(self.request.user)
 
 
 
