@@ -11,12 +11,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# run as a normal user , /data holds the database and the uploaded files
+# run as a normal user , /data holds the uploaded files
 RUN useradd --create-home app && mkdir /data && chown app:app /data
 USER app
 
-ENV DB_PATH=/data/db.sqlite3 \
-    MEDIA_ROOT=/data/media
+ENV MEDIA_ROOT=/data/media
 
 EXPOSE 8000
 
