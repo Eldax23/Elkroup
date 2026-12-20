@@ -37,8 +37,10 @@ def clean_photo(file):
 
         result = io.BytesIO()
         image.save(result , file_format , quality=85)
-    except (OSError , SyntaxError , ValueError):
-        # the header was fine but the rest of the file is broken
+    except ValidationError:
+        raise
+    except Exception:
+        # a broken file can fail in many different ways while reading it
         raise ValidationError('the photo is broken')
 
     return ContentFile(result.getvalue() , name=f'{uuid.uuid4().hex}.{file_format.lower()}')
