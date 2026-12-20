@@ -10,7 +10,8 @@ from django.shortcuts import get_object_or_404
 
 from .models import User , Follow
 
-from .serializers import RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
+from .emails import send_verification_email
+from .serializers import VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
 
 
 
@@ -30,6 +31,7 @@ class RegisterView(generics.CreateAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
+        send_verification_email(user)
         # get the referesh token and access token for the current user
         refresh = RefreshToken.for_user(user)
         access = refresh.access_token
@@ -41,6 +43,18 @@ class RegisterView(generics.CreateAPIView):
                 'access': f"{access}"
             }
         } , status=status.HTTP_201_CREATED)
+
+
+# opened from the link in the email , so it doesn't need a token
+@api_view(['POST'])
+@permission_classes([permissions.AllowAny])
+def verify_email(request):
+    serializer = VerifyEmailSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    user = serializer.validated_data['user']
+    user.email_verified = True
+    user.save(update_fields=['email_verified'])
+    return Response({'email_verified': True})
 
 
 @api_view(['POST'])

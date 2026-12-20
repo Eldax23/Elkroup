@@ -1,10 +1,18 @@
+import re
 import tempfile
+from datetime import datetime , timedelta
+from unittest import mock
+from urllib.parse import parse_qs , urlparse
 
 from PIL import Image
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
 from django.test import Client , TransactionTestCase , override_settings
+from django.utils.http import urlsafe_base64_encode
 from rest_framework.test import APIClient , APITestCase
 
 from config.testing import location_exif , photo , run_together
+from .emails import email_verification_token
 from .models import User , Follow
 
 
@@ -128,3 +136,75 @@ class DuplicateRequestTests(TransactionTestCase):
         # every request switches it , so half of them follow and the other half unfollow
         self.assertEqual(sorted(run_together(follow)) , [False] * 4 + [True] * 4)
         self.assertFalse(Follow.objects.exists())
+
+
+class EmailVerificationTests(APITestCase):
+    def setUp(self):
+        self.data = {'username': 'carol' , 'email': 'carol@example.com' , 'password': 'StrongPass123!'}
+
+    def register(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post('/api/auth/register/' , self.data).status_code , 201)
+        return User.objects.get(username='carol')
+
+    # the uid and the token from the last email
+    def link(self):
+        query = parse_qs(urlparse(re.search(r'http\S+' , mail.outbox[-1].body).group()).query)
+        return {'uid': query['uid'][0] , 'token': query['token'][0]}
+
+    def verify(self , data):
+        return self.client.post('/api/auth/verify-email/' , data)
+
+    def test_register_sends_a_link(self):
+        user = self.register()
+        self.assertFalse(user.email_verified)
+        self.assertEqual((len(mail.outbox) , mail.outbox[0].to) , (1 , ['carol@example.com']))
+        self.assertTrue(mail.outbox[0].body.split('http')[1].startswith('://localhost:5173/verify-email?'))
+
+        self.assertEqual(self.verify(self.link()).data , {'email_verified': True})
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+        # it only works once
+        self.assertEqual(self.verify(self.link()).status_code , 400)
+
+    def test_invalid_links(self):
+        self.register()
+        link = self.link()
+        other = User.objects.create_user(username='dave' , email='dave@example.com' , password='StrongPass123!')
+        for data in ({**link , 'token': link['token'][:-1] + 'x'} , {**link , 'uid': urlsafe_base64_encode(b'%d' % other.pk)}
+                     , {**link , 'uid': 'not base64'} , {**link , 'uid': urlsafe_base64_encode(b'99999999999999999999')}
+                     , {'uid': link['uid']} , {}):
+            self.assertEqual(self.verify(data).status_code , 400 , data)
+        self.assertFalse(User.objects.filter(email_verified=True).exists())
+
+    def test_link_stops_working_when_the_email_changes(self):
+        user = self.register()
+        User.objects.filter(pk=user.pk).update(email='new@example.com')
+        self.assertEqual(self.verify(self.link()).status_code , 400)
+
+    def test_link_expires(self):
+        self.register()
+        with mock.patch.object(email_verification_token , '_now' , return_value=datetime.now() + timedelta(days=4)):
+            self.assertEqual(self.verify(self.link()).status_code , 400)
+
+    def test_password_reset_tokens_are_not_accepted(self):
+        user = self.register()
+        token = default_token_generator.make_token(user)
+        self.assertEqual(self.verify({**self.link() , 'token': token}).status_code , 400)
+
+    def test_link_is_logged_only_while_developing(self):
+        with self.settings(DEBUG=True) , self.assertLogs('apps.users.emails' , 'INFO') as logs:
+            self.register()
+        self.assertIn(self.link()['token'] , logs.output[0])
+
+        self.data = {'username': 'dave' , 'email': 'dave@example.com' , 'password': 'StrongPass123!'}
+        with self.assertNoLogs('apps.users.emails' , 'INFO'):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post('/api/auth/register/' , self.data)
+
+    @override_settings(EMAIL_BACKEND='config.testing.BrokenEmailBackend')
+    def test_registering_works_when_the_email_cant_be_sent(self):
+        with self.assertLogs('apps.users.emails' , 'ERROR'):
+            user = self.register()
+        self.assertFalse(user.email_verified)
+
