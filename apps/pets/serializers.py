@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.users.serializers import UserSerializer
-from .images import clean_photo
+from config.images import clean_photo
 from .models import CareSheet , Pet , PetOwnership , PetPhoto
 
 

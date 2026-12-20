@@ -12,7 +12,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient , APITestCase
 
 from apps.users.models import User
-from config.testing import run_together
+from config.testing import location_exif , photo , run_together
 from .models import CareSheet , Pet , PetPhoto
 
 
@@ -21,12 +21,6 @@ def create_users():
         User.objects.create_user(username=name , email=f'{name}@example.com' , password='StrongPass123!')
         for name in ('alice' , 'bob')
     ]
-
-
-def photo(file_format='PNG' , size=(4 , 2) , exif=None):
-    file = io.BytesIO()
-    Image.new('RGB' , size).save(file , file_format , **({'exif': exif} if exif else {}))
-    return SimpleUploadedFile(f'home.{file_format.lower()}' , file.getvalue() , f'image/{file_format.lower()}')
 
 
 class PetTests(APITestCase):
@@ -179,11 +173,7 @@ class PetPhotoTests(TransactionTestCase):
         self.assertEqual(PetPhoto.objects.count() , 1)
 
     def test_location_is_removed(self):
-        exif = Image.Exif()
-        # the photo is rotated , and it has a gps location
-        exif[0x0112] = 6
-        exif.get_ifd(0x8825).update({1: 'N' , 2: (30.0 , 2.0 , 0.0)})
-        image = photo('JPEG' , exif=exif)
+        image = photo('JPEG' , exif=location_exif())
         self.assertTrue(Image.open(image).getexif().get_ifd(0x8825))
         image.seek(0)
 
@@ -215,7 +205,7 @@ class PetPhotoTests(TransactionTestCase):
 
     def test_broken_hidden_info(self):
         # pillow can raise any error while reading it , not just the expected ones
-        with mock.patch('apps.pets.images.ImageOps.exif_transpose' , side_effect=TypeError):
+        with mock.patch('config.images.ImageOps.exif_transpose' , side_effect=TypeError):
             self.assertEqual(self.upload(photo()).status_code , 400)
 
     def test_photos_limit(self):
