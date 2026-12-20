@@ -1,6 +1,33 @@
-# ✦ Elkroup
+# ✦ Rifq
 
-A backend API for a social media platform built with Django. Real-time chat, a follow-based feed, likes, comments — built to be consumed by any frontend client.
+[![CI](https://github.com/Eldax23/Rifq/actions/workflows/ci.yml/badge.svg)](https://github.com/Eldax23/Rifq/actions/workflows/ci.yml)
+
+**A trusted place to find someone to care for your pet while you're away, or a new home for a pet that needs one.** Built for Egypt.
+
+The name comes from *rifq* (رفق), the Arabic word for gentleness, as in *al-rifq bil-hayawan* (الرفق بالحيوان), kindness to animals.
+
+## Why
+
+Pet boarding is expensive, so many owners ask for help or give pets away through Facebook groups, where they know very little about the person on the other side. The hardest question is always the same: **can I trust this person with my pet?**
+
+Rifq is built around that question. Owners can pay a sitter for less than a shelter, adoption is free, and both start with knowing who you're dealing with.
+
+## Status
+
+The project is in progress. This repository has the backend API, the web app comes later.
+
+| Part | Status |
+|---|---|
+| Accounts, profiles and follows | ✅ Done |
+| Pet profiles, photos, owner history and care sheets | ✅ Done |
+| Posts about pets, likes and comments | ✅ Done |
+| Real-time chat | ✅ Done |
+| Trust profiles: verified email, home and experience, vouches from other users | 🔜 Next |
+| Paid sitting: requests, bookings, and payments held until the pet is back | Planned |
+| During a stay: handover confirmation and daily photo check-ins | Planned |
+| Reviews and reports | Planned |
+| Free adoption with follow-ups after the pet moves in | Planned |
+| Searching for sitters and pets nearby | Planned |
 
 ---
 
@@ -8,53 +35,46 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 
 | Layer | Technology |
 |---|---|
-| Backend | Django 4.2, Django REST Framework |
+| Backend | Python, Django, Django REST Framework |
 | Real-time | Django Channels, Daphne (ASGI) |
 | Auth | JWT via `djangorestframework-simplejwt` |
 | Database | PostgreSQL |
-| Cache / pub-sub | Redis |
+| Pub-sub | Redis |
+| Running and testing | Docker Compose, GitHub Actions |
 | Chat UI (dev only) | Django template for testing live chat |
 
 ---
 
 ## Features
 
-### Auth
-- Register and login with email + password
-- JWT access/refresh tokens
-- Token blacklisting on logout
-
-### Feed & Posts
-- Create posts with text and an optional image
-- Tag one of your pets in a post
-- Cursor-based paginated feed
-- Discover endpoint (all posts) and personal feed (followed users only)
-- Like / unlike toggle
-- Comments with one level of replies
-- Delete your own posts and comments
-
-### Social Graph
-- Follow and unfollow users
-- Followers / following lists
-- User profiles with follow counts
-- Search for users by username
-- The location saved by the phone is removed from every uploaded photo
-
 ### Pets
 - Pet profiles with species, age, health and who they get along with
 - Up to 10 photos for each pet
-- Posts about each pet in one place
 - Owner history that stays with the pet
 - Private care sheet (food, medicine, vet and emergency contact), only visible to the owner
+- Posts about each pet in one place
+
+### Privacy and Safety
+- The location saved by the phone is removed from every uploaded photo, because it's usually the owner's home
+- Replaced and deleted photos are removed from the server, so old links stop working
+- Emails are only visible to their owner
+- Requests sent twice at the same time don't create duplicates
+
+### Community
+- Posts with text, an optional image, and an optional tag for one of your pets
+- Personal feed of the users you follow, and a discover page with all the posts
+- Likes, and comments with one level of replies
+- User profiles, follows, and search by username
 
 ### Real-time Chat
-- DMs between two users
-- Group chat for multiple users
-- Group chat rooms
-- Typing indicators
-- Online presence (join/leave events)
+- DMs and group chats
+- Typing indicators and online presence
 - Edit and delete your own messages
 - Full message history with cursor pagination
+
+### Accounts
+- Register and login with email + password
+- JWT access/refresh tokens, blacklisted on logout
 
 ---
 
@@ -67,10 +87,10 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 │   ├── urls.py
 │   └── asgi.py
 ├── apps/
+│   ├── pets/        # pet profiles, photos, owner history, care sheets
 │   ├── users/       # auth, profiles, follow graph
 │   ├── posts/       # posts, likes, comments, feed
-│   ├── chat/        # rooms, messages, WS consumers, test template
-│   └── pets/        # pet profiles, photos, owner history, care sheets
+│   └── chat/        # rooms, messages, WS consumers
 ├── manage.py
 └── requirements.txt
 ```
@@ -216,8 +236,8 @@ To run it without Docker, follow the steps below.
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/your-username/social-app.git
-cd social-app
+git clone https://github.com/Eldax23/Rifq.git
+cd Rifq
 
 # 2. Create and activate a virtual environment
 python -m venv venv
@@ -232,8 +252,8 @@ cp .env.example .env
 
 # 5. Create the database and its user (use the same password as .env)
 # CREATEDB lets the tests create their own database
-sudo -u postgres psql -c "CREATE USER elkroup WITH CREATEDB PASSWORD 'your-database-password-here'"
-sudo -u postgres createdb -O elkroup elkroup
+sudo -u postgres psql -c "CREATE USER rifq WITH CREATEDB PASSWORD 'your-database-password-here'"
+sudo -u postgres createdb -O rifq rifq
 
 # 6. Run migrations
 python manage.py migrate
@@ -256,8 +276,8 @@ Create a `.env` file in the project root:
 SECRET_KEY=your-secret-key-here
 DEBUG=True
 FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
-POSTGRES_DB=elkroup
-POSTGRES_USER=elkroup
+POSTGRES_DB=rifq
+POSTGRES_USER=rifq
 POSTGRES_PASSWORD=your-database-password-here
 ```
 
