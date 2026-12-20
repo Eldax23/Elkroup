@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models , transaction
@@ -9,7 +11,8 @@ from apps.users.models import User
 
 
 def not_in_the_future(date):
-    if date > timezone.localdate():
+    # the server uses utc , so it can already be tomorrow for the user
+    if date > timezone.localdate() + timedelta(days=1):
         raise ValidationError("the date can't be in the future")
 
 
