@@ -1,5 +1,6 @@
 from django.db import models
 from django.db.models.functions import Coalesce
+from apps.pets.models import Pet
 from apps.users.models import User
 
 # Create your models here.
@@ -13,10 +14,10 @@ def count_rows(model):
 
 class PostQuerySet(models.QuerySet):
     # fetch everything needed to show the posts to this user in a single query
-    # (author , likes count , comments count , whether he liked the post or not)
+    # (author , pet , likes count , comments count , whether he liked the post or not)
     def with_details(self , user):
         likes = Like.objects.filter(post=models.OuterRef('pk') , user=user)
-        return self.select_related('author').annotate(
+        return self.select_related('author' , 'pet').annotate(
             likes_count=count_rows(Like),
             comments_count=count_rows(Comment),
             is_liked=models.Exists(likes)
@@ -27,6 +28,8 @@ class Post(models.Model):
     author = models.ForeignKey(User , on_delete=models.CASCADE)
     content = models.TextField()
     image = models.ImageField(upload_to='posts_pics/' , blank=True)
+    # the pet that this post is about , the post stays if the pet gets deleted
+    pet = models.ForeignKey(Pet , on_delete=models.SET_NULL , null=True , blank=True , related_name='posts')
     created_at = models.DateTimeField(auto_now_add=True)
 
     objects = PostQuerySet.as_manager()

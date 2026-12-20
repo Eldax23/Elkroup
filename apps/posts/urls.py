@@ -10,6 +10,7 @@ urlpatterns = [
     path('posts/' , views.PostListCreateAPIView.as_view() , name='posts'),
     path('posts/<int:pk>/' , views.PostDetailView.as_view() , name='post-detail'),
     path('users/<str:username>/posts/' , views.UserPostsView.as_view() , name='user-post'),
+    path('pets/<int:pk>/posts/' , views.PetPostsView.as_view() , name='pet-posts'),
     # likes
     path('posts/<int:pk>/like/' , views.like_toggle , name='like'),
 
