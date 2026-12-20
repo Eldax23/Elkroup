@@ -4,6 +4,8 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 from django.db.models.functions import Coalesce
 
+from config.files import delete_unused_files
+
 
 # counts the rows of a model that point to the current object through the given field
 # each count is a separate subquery , so they don't multiply each other
@@ -38,6 +40,9 @@ class User(AbstractUser):
     def lock(cls , *users):
         rows = cls.objects.select_for_update(no_key=True).filter(pk__in=[user.pk for user in users])
         list(rows.order_by('pk').values_list('pk'))
+
+
+delete_unused_files(User , 'profile_pic')
 
 # each User uploads -> many posts (one to many)
 

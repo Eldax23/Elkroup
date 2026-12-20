@@ -2,6 +2,7 @@ from django.db import models
 from django.db.models.functions import Coalesce
 from apps.pets.models import Pet
 from apps.users.models import User
+from config.files import delete_unused_files
 
 # Create your models here.
 
@@ -36,6 +37,9 @@ class Post(models.Model):
 
     def __str__(self):
         return f"author: {self.author} posted {self.content}"
+
+
+delete_unused_files(Post , 'image')
 
 
 
