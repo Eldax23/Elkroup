@@ -1,24 +1,12 @@
-from django.db import IntegrityError , transaction
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from config.images import clean_photo
+from config.serializers import ValidateAgainMixin
 from .models import User
 
 
 
-# two requests can pass the validation with the same username or email at the same time
-# the database only accepts one of them , so validate the other one again to get the normal error
-class UniqueUserMixin:
-    def save(self , **kwargs):
-        try:
-            with transaction.atomic():
-                return super().save(**kwargs)
-        except IntegrityError:
-            self.run_validation(self.initial_data)
-            raise
-
-
-class RegisterSerializer(UniqueUserMixin , serializers.ModelSerializer):
+class RegisterSerializer(ValidateAgainMixin , serializers.ModelSerializer):
     password = serializers.CharField(write_only=True , validators = [validate_password])
     class Meta:
         model = User
@@ -30,7 +18,7 @@ class RegisterSerializer(UniqueUserMixin , serializers.ModelSerializer):
 
     
 
-class UpdateProfileSerializer(UniqueUserMixin , serializers.ModelSerializer):
+class UpdateProfileSerializer(ValidateAgainMixin , serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('username' , 'bio' , 'profile_pic')
