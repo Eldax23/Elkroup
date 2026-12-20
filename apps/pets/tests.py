@@ -208,3 +208,17 @@ class PetPhotoTests(TransactionTestCase):
 
         # only one place is left
         self.assertEqual(sorted(run_together(upload , times=4)) , [201 , 400 , 400 , 400])
+
+    def test_deleting_the_pet_while_uploading_photos(self):
+        def send(method , url , data=None):
+            client = APIClient()
+            client.force_authenticate(self.alice)
+            return getattr(client , method)(url , data , format='multipart').status_code
+
+        requests = [('post' , self.url , {'image': photo()}) for _ in range(6)]
+        requests += [('delete' , f'/api/pets/{self.pet.pk}/')] * 2
+        statuses = run_together(lambda: send(*requests.pop()))
+        self.assertEqual(statuses.count(204) , 1 , statuses)
+        self.assertLessEqual(set(statuses) , {201 , 204 , 404})
+        self.assertFalse(PetPhoto.objects.exists())
+        self.assertEqual(os.listdir(self.folder) if os.path.exists(self.folder) else [] , [])

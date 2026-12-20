@@ -33,6 +33,11 @@ class PetDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = PetSerializer
     permission_classes = [permissions.IsAuthenticated , IsOwnerOrReadOnly]
 
+    @transaction.atomic
+    def perform_destroy(self , instance):
+        # wait for the photos that are being uploaded , so they get deleted too
+        get_object_or_404(Pet.objects.select_for_update() , pk=instance.pk).delete()
+
 
 class AddPetPhotoView(generics.CreateAPIView):
     serializer_class = PetPhotoSerializer
