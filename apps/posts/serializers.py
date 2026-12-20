@@ -1,9 +1,16 @@
 from rest_framework import serializers
 from .models import Post , Comment
 from apps.users.serializers import UserSerializer
+from config.images import clean_photo
+
+# used for both creating and updating posts
+class PostImageMixin:
+    def validate_image(self , image):
+        return clean_photo(image) if image else image
+
 
 # main post serializer responsible for showing/updating posts
-class PostSerializer(serializers.ModelSerializer):
+class PostSerializer(PostImageMixin , serializers.ModelSerializer):
     # we already have author_id but we need author object 
     author = UserSerializer(read_only=True)
     # these are calculated in the query itself (check with_details in models.py)
@@ -30,7 +37,7 @@ class PostSerializer(serializers.ModelSerializer):
 
 
 # post serializer for creating new posts
-class CreatePostSerializer(serializers.ModelSerializer):
+class CreatePostSerializer(PostImageMixin , serializers.ModelSerializer):
     class Meta:
         model = Post
         fields = ('id' , 'content' , 'image')

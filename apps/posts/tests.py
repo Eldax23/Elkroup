@@ -8,7 +8,7 @@ from django.test import TransactionTestCase , override_settings
 from rest_framework.test import APIClient , APITestCase
 
 from apps.users.models import User , Follow
-from config.testing import run_together
+from config.testing import location_exif , photo , run_together
 from .models import Post , Comment , Like
 
 
@@ -47,6 +47,19 @@ class PostTests(APITestCase):
         self.assertEqual(res.status_code , 201)
         self.assertEqual(res.data['likes_count'] , 0)
         self.assertIn('/media/posts_pics/' , res.data['image'])
+
+    def test_location_is_removed_from_images(self):
+        with tempfile.TemporaryDirectory() as folder , override_settings(MEDIA_ROOT=folder):
+            image = photo('JPEG' , exif=location_exif())
+            pk = self.client.post('/api/posts/' , {'content': 'pic' , 'image': image} , format='multipart').data['id']
+            with Image.open(Post.objects.get(pk=pk).image.path) as saved:
+                self.assertEqual(dict(saved.getexif()) , {})
+
+            # the same when changing it later
+            image = photo('JPEG' , exif=location_exif())
+            self.assertEqual(self.client.patch(f'/api/posts/{pk}/' , {'image': image} , format='multipart').status_code , 200)
+            with Image.open(Post.objects.get(pk=pk).image.path) as saved:
+                self.assertEqual(dict(saved.getexif()) , {})
 
     def test_feed_only_has_followed_users(self):
         self.assertEqual(self.client.get('/api/feed/').data['results'] , [])

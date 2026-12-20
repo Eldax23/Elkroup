@@ -4,4 +4,8 @@ from django.contrib import admin
 
 from .models import User
 
-admin.site.register(User)
+
+# uploading a picture from here would keep its location
+@admin.register(User)
+class UserAdmin(admin.ModelAdmin):
+    readonly_fields = ('profile_pic' ,)
