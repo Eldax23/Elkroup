@@ -4,10 +4,11 @@ import tempfile
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError , transaction
-from django.test import override_settings
-from rest_framework.test import APITestCase
+from django.test import TransactionTestCase , override_settings
+from rest_framework.test import APIClient , APITestCase
 
 from apps.users.models import User , Follow
+from config.testing import run_together
 from .models import Post , Comment , Like
 
 
@@ -102,3 +103,18 @@ class PostTests(APITestCase):
         self.client.patch(f'/api/comments/{second.pk}/' , {'parent': first.pk})
         second.refresh_from_db()
         self.assertIsNone(second.parent)
+
+
+class DuplicateRequestTests(TransactionTestCase):
+    def test_liking_many_times_at_the_same_time(self):
+        alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+        post = Post.objects.create(author=alice , content='hello')
+
+        def like():
+            client = APIClient()
+            client.force_authenticate(alice)
+            return client.post(f'/api/posts/{post.pk}/like/').data['liked']
+
+        # every request switches it , so half of them like and the other half unlike
+        self.assertEqual(sorted(run_together(like)) , [False] * 4 + [True] * 4)
+        self.assertFalse(Like.objects.exists())

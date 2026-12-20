@@ -3,6 +3,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework.response import Response
 from rest_framework.decorators import api_view , permission_classes
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 # Create your views here.
 
@@ -127,6 +128,7 @@ class UserProfileView(generics.RetrieveAPIView):
 # this request is initiaited from the currently logged in user
 # the username of the person to follow
 # this is a toggle ,  meaning if he was already following he will unfollow and the opposite
+@transaction.atomic
 def follow_toggle(request , username):
     person_to_follow = get_object_or_404(User , username=username)
     
@@ -134,6 +136,9 @@ def follow_toggle(request , username):
     if person_to_follow == request.user:
         return Response({"detail": "you can't follow yourself"} , status=status.HTTP_400_BAD_REQUEST)
     
+    # duplicate requests from the same user wait for each other
+    User.lock(request.user)
+
     # check if he is already following
     follow = Follow.objects.filter(follower=request.user ,
          following=person_to_follow).first()
@@ -145,7 +150,7 @@ def follow_toggle(request , username):
     
 
     # otherwise he wants to follow the person   
-    Follow.objects.get_or_create(follower=request.user , following=person_to_follow)
+    Follow.objects.create(follower=request.user , following=person_to_follow)
     return Response({'following': True})
 
 

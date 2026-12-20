@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
 from rest_framework import generics , status , permissions
@@ -96,8 +97,12 @@ class UserPostsView(generics.ListAPIView):
 
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
+@transaction.atomic
 def like_toggle(request , pk):
     post = get_object_or_404(Post , pk=pk)
+
+    # duplicate requests from the same user wait for each other
+    User.lock(request.user)
 
     # check if there is an instance of the user liking this post
     like = Like.objects.filter(user=request.user , post=post).first()
@@ -108,7 +113,7 @@ def like_toggle(request , pk):
         return Response({"liked": False , "likes_count": post.likes.count()} , status=status.HTTP_200_OK)
     
     # he didn't like this post and wants to like
-    Like.objects.get_or_create(user=request.user , post=post)
+    Like.objects.create(user=request.user , post=post)
     return Response({"liked": True , "likes_count": post.likes.count()} , status=status.HTTP_200_OK)
 
 
