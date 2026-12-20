@@ -1,10 +1,11 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
-from rest_framework import generics , permissions
+from rest_framework import generics , permissions , serializers
 
 from apps.users.models import User
-from .models import Pet
+from .models import Pet , PetPhoto
 from .permissions import IsOwnerOrReadOnly
-from .serializers import PetSerializer
+from .serializers import PetPhotoSerializer , PetSerializer
 
 
 # list your own pets , or add a new one
@@ -31,3 +32,24 @@ class PetDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Pet.objects.with_details()
     serializer_class = PetSerializer
     permission_classes = [permissions.IsAuthenticated , IsOwnerOrReadOnly]
+
+
+class AddPetPhotoView(generics.CreateAPIView):
+    serializer_class = PetPhotoSerializer
+
+    @transaction.atomic
+    def perform_create(self , serializer):
+        # the pet is locked , so uploading many photos at the same time can't pass the limit
+        pet = get_object_or_404(Pet.objects.select_for_update(no_key=True) , pk=self.kwargs['pk'])
+        if pet.owner_id != self.request.user.pk:
+            self.permission_denied(self.request)
+        if pet.photos.count() >= PetPhoto.LIMIT:
+            raise serializers.ValidationError({'image': [f"a pet can't have more than {PetPhoto.LIMIT} photos"]})
+
+        serializer.save(pet=pet)
+
+
+class DeletePetPhotoView(generics.DestroyAPIView):
+    def get_queryset(self):
+        # only the photos of your own pets
+        return PetPhoto.objects.filter(pet=self.kwargs['pet_id'] , pet__owner=self.request.user)
