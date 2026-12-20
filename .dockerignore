@@ -1,8 +1,9 @@
 .git
 .github
-.env
-__pycache__/
-*.pyc
+# ** also matches inside subfolders
+**/.env*
+**/__pycache__
+**/*.pyc
 venv/
 .venv/
 db.sqlite3
