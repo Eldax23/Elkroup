@@ -3,9 +3,9 @@ from django.shortcuts import get_object_or_404
 from rest_framework import generics , permissions , serializers
 
 from apps.users.models import User
-from .models import Pet , PetPhoto
+from .models import CareSheet , Pet , PetPhoto
 from .permissions import IsOwnerOrReadOnly
-from .serializers import PetPhotoSerializer , PetSerializer
+from .serializers import CareSheetSerializer , PetPhotoSerializer , PetSerializer
 
 
 # list your own pets , or add a new one
@@ -53,3 +53,17 @@ class DeletePetPhotoView(generics.DestroyAPIView):
     def get_queryset(self):
         # only the photos of your own pets
         return PetPhoto.objects.filter(pet=self.kwargs['pet_id'] , pet__owner=self.request.user)
+
+
+# only the owner can see or change the care sheet
+class CareSheetView(generics.RetrieveUpdateAPIView):
+    serializer_class = CareSheetSerializer
+
+    def get_object(self):
+        pet = get_object_or_404(Pet , pk=self.kwargs['pk'])
+        if pet.owner_id != self.request.user.pk:
+            self.permission_denied(self.request)
+
+        # it starts empty until the owner fills it
+        sheet , _ = CareSheet.objects.get_or_create(pet=pet)
+        return sheet

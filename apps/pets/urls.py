@@ -9,4 +9,7 @@ urlpatterns = [
     # photos
     path('pets/<int:pk>/photos/' , views.AddPetPhotoView.as_view() , name='add-pet-photo'),
     path('pets/<int:pet_id>/photos/<int:pk>/' , views.DeletePetPhotoView.as_view() , name='delete-pet-photo'),
+
+    # private instructions
+    path('pets/<int:pk>/care-sheet/' , views.CareSheetView.as_view() , name='care-sheet'),
 ]
