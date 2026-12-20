@@ -32,7 +32,9 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('id' , 'username' , 'bio' , 'profile_pic'
-                  , 'created_at')
+                  , 'email_verified' , 'created_at')
+        # it shows that the user owns a real email , without showing the email itself
+        read_only_fields = ('email_verified' ,)
 
 
 # user info with the follow details , these are calculated in the query (check with_follow_info in models.py)
