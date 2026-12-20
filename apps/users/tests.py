@@ -65,6 +65,23 @@ class DuplicateRequestTests(TransactionTestCase):
         self.alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
         self.bob = User.objects.create_user(username='bob' , email='bob@example.com' , password='StrongPass123!')
 
+    def test_registering_twice_at_the_same_time(self):
+        data = {'username': 'carol' , 'email': 'carol@example.com' , 'password': 'StrongPass123!'}
+        responses = run_together(lambda: APIClient().post('/api/auth/register/' , data))
+        self.assertEqual(sorted(res.status_code for res in responses) , [201] + [400] * 7)
+        failed = next(res for res in responses if res.status_code == 400)
+        self.assertEqual(set(failed.data) , {'username' , 'email'})
+
+    def test_taking_the_same_username_at_the_same_time(self):
+        users = [self.alice , self.bob]
+
+        def rename():
+            client = APIClient()
+            client.force_authenticate(users.pop())
+            return client.patch('/api/users/myprofile/' , {'username': 'carol'}).status_code
+
+        self.assertEqual(sorted(run_together(rename , times=2)) , [200 , 400])
+
     def test_following_many_times_at_the_same_time(self):
         def follow():
             client = APIClient()
