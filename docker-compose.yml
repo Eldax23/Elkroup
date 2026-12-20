@@ -14,9 +14,12 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/')"]
-      interval: 5s
+      # check often while starting , then once a minute to keep the logs clean
+      start_period: 60s
+      start_interval: 2s
+      interval: 60s
       timeout: 5s
-      retries: 12
+      retries: 3
 
   redis:
     image: redis:7-alpine
