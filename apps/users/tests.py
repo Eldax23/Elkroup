@@ -1,7 +1,10 @@
-from django.test import TransactionTestCase
+import tempfile
+
+from PIL import Image
+from django.test import TransactionTestCase , override_settings
 from rest_framework.test import APIClient , APITestCase
 
-from config.testing import run_together
+from config.testing import location_exif , photo , run_together
 from .models import User , Follow
 
 
@@ -32,6 +35,19 @@ class UserTests(APITestCase):
         self.alice.refresh_from_db()
         self.assertEqual(self.alice.bio , 'hello')
         self.assertEqual(self.alice.email , 'alice@example.com')
+
+    def test_location_is_removed_from_the_profile_picture(self):
+        with tempfile.TemporaryDirectory() as folder , override_settings(MEDIA_ROOT=folder):
+            image = photo('JPEG' , exif=location_exif())
+            res = self.client.patch('/api/users/myprofile/' , {'profile_pic': image} , format='multipart')
+            self.assertEqual(res.status_code , 200)
+            self.alice.refresh_from_db()
+            with Image.open(self.alice.profile_pic.path) as saved:
+                self.assertEqual(dict(saved.getexif()) , {})
+
+        # it can still be removed
+        res = self.client.patch('/api/users/myprofile/' , {'profile_pic': None} , format='json')
+        self.assertEqual((res.status_code , res.data['profile_pic']) , (200 , None))
 
     def test_follow_info(self):
         self.assertEqual(self.client.post('/api/users/bob/follow/').data , {'following': True})

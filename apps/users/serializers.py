@@ -1,6 +1,7 @@
 from django.db import IntegrityError , transaction
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
+from config.images import clean_photo
 from .models import User
 
 
@@ -33,6 +34,9 @@ class UpdateProfileSerializer(UniqueUserMixin , serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ('username' , 'bio' , 'profile_pic')
+
+    def validate_profile_pic(self , image):
+        return clean_photo(image) if image else image
 
 
 # public info of a user (what other users can see)
