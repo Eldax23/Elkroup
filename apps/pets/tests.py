@@ -12,7 +12,7 @@ from rest_framework.test import APIClient , APITestCase
 
 from apps.users.models import User
 from config.testing import run_together
-from .models import Pet , PetPhoto
+from .models import CareSheet , Pet , PetPhoto
 
 
 def create_users():
@@ -37,7 +37,7 @@ class PetTests(APITestCase):
 
     def test_anonymous_users_get_401(self):
         self.client.force_authenticate(None)
-        for url in ('/api/pets/' , self.url , '/api/users/alice/pets/'):
+        for url in ('/api/pets/' , self.url , self.url + 'care-sheet/' , '/api/users/alice/pets/'):
             self.assertEqual(self.client.get(url).status_code , 401 , url)
 
     def test_add_a_pet(self):
@@ -92,6 +92,29 @@ class PetTests(APITestCase):
         # the pets , their photos , their ownerships and the previous owners
         with self.assertNumQueries(4):
             self.client.get('/api/pets/')
+
+
+class CareSheetTests(APITestCase):
+    def setUp(self):
+        self.alice , self.bob = create_users()
+        self.pet = Pet.objects.create(owner=self.alice , name='Mishmish' , species='cat')
+        self.url = f'/api/pets/{self.pet.pk}/care-sheet/'
+        self.client.force_authenticate(self.alice)
+
+    def test_owner_can_fill_it(self):
+        self.assertEqual(self.client.get(self.url).data['food'] , '')
+        res = self.client.patch(self.url , {'food': 'twice a day' , 'vet_phone': '+20 100 123 4567'})
+        self.assertEqual((res.status_code , res.data['food']) , (200 , 'twice a day'))
+        self.assertEqual(CareSheet.objects.count() , 1)
+        self.assertEqual(self.client.patch(self.url , {'vet_phone': 'call me'}).status_code , 400)
+
+    def test_nobody_else_can_see_it(self):
+        CareSheet.objects.create(pet=self.pet , emergency_phone='01001234567')
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.client.get(self.url).status_code , 403)
+        self.assertEqual(self.client.patch(self.url , {'food': 'x'}).status_code , 403)
+        for url in (f'/api/pets/{self.pet.pk}/' , '/api/users/alice/pets/'):
+            self.assertNotContains(self.client.get(url) , '01001234567')
 
 
 # the files are only deleted after the transaction ends , which doesn't happen in a normal TestCase
