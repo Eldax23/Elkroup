@@ -1,7 +1,7 @@
 import io
 import os
 import tempfile
-from datetime import timedelta
+from datetime import datetime , timedelta , timezone as dt_timezone
 from unittest import mock
 
 from PIL import Image
@@ -60,9 +60,16 @@ class PetTests(APITestCase):
         self.assertIsNone(res.data['vaccinated'])
 
     def test_invalid_pets(self):
-        tomorrow = timezone.localdate() + timedelta(days=1)
-        for data in ({'species': 'dragon'} , {'name': ''} , {'birth_date': tomorrow.isoformat()} , {'about': 'x' * 2001}):
+        future = timezone.localdate() + timedelta(days=2)
+        for data in ({'species': 'dragon'} , {'name': ''} , {'birth_date': future.isoformat()} , {'about': 'x' * 2001}):
             self.assertEqual(self.client.patch(self.url , data , format='json').status_code , 400 , data)
+
+    def test_born_today_in_another_timezone(self):
+        # it's 1 am in cairo , but still the day before in utc
+        now = datetime(2026 , 1 , 1 , 23 , tzinfo=dt_timezone.utc)
+        with mock.patch('django.utils.timezone.now' , return_value=now):
+            res = self.client.patch(self.url , {'birth_date': '2026-01-02'})
+        self.assertEqual(res.status_code , 200)
 
     def test_only_the_owner_can_change_a_pet(self):
         self.assertEqual(self.client.patch(self.url , {'name': 'Simba'}).data['name'] , 'Simba')
