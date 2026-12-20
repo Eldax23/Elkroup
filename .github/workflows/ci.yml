@@ -47,13 +47,13 @@ jobs:
       db:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: elkroup
-          POSTGRES_USER: elkroup
+          POSTGRES_DB: rifq
+          POSTGRES_USER: rifq
           POSTGRES_PASSWORD: ci-only-password
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U elkroup"
+          --health-cmd "pg_isready -h 127.0.0.1 -U rifq"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30
@@ -84,13 +84,13 @@ jobs:
       db:
         image: postgres:17-alpine
         env:
-          POSTGRES_DB: elkroup
-          POSTGRES_USER: elkroup
+          POSTGRES_DB: rifq
+          POSTGRES_USER: rifq
           POSTGRES_PASSWORD: ci-only-password
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U elkroup"
+          --health-cmd "pg_isready -h 127.0.0.1 -U rifq"
           --health-interval 2s
           --health-timeout 3s
           --health-retries 30

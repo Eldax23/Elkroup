@@ -125,8 +125,8 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.getenv('POSTGRES_DB' , 'elkroup'),
-        'USER': os.getenv('POSTGRES_USER' , 'elkroup'),
+        'NAME': os.getenv('POSTGRES_DB' , 'rifq'),
+        'USER': os.getenv('POSTGRES_USER' , 'rifq'),
         'PASSWORD': os.getenv('POSTGRES_PASSWORD'),
         'HOST': os.getenv('POSTGRES_HOST' , '127.0.0.1'),
         'PORT': os.getenv('POSTGRES_PORT' , '5432'),
