@@ -11,7 +11,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | Backend | Django 4.2, Django REST Framework |
 | Real-time | Django Channels, Daphne (ASGI) |
 | Auth | JWT via `djangorestframework-simplejwt` |
-| Database | SQLite |
+| Database | PostgreSQL |
 | Cache / pub-sub | Redis |
 | Chat UI (dev only) | Django template for testing live chat |
 
@@ -143,19 +143,20 @@ The easiest way to run the backend, it only needs Docker:
 
 ```bash
 cp .env.example .env
-# Edit .env with your secret key
+# Edit .env with your secret key and database password
 docker compose up --build
 ```
 
 The API is now on `http://127.0.0.1:8000`. If the port is already used, pick another one with `BACKEND_PORT=8001 docker compose up`.
 
-The database and the uploaded files are kept in a volume. Use `docker compose down` to stop the app, or `docker compose down -v` to delete its data too.
+The database and the uploaded files are kept in volumes. Use `docker compose down` to stop the app, or `docker compose down -v` to delete its data too.
 
 To run it without Docker, follow the steps below.
 
 ### Prerequisites
 
 - Python 3.10+
+- PostgreSQL 15+
 - Redis
 
 ### Setup
@@ -174,18 +175,23 @@ pip install -r requirements.txt
 
 # 4. Set up environment variables
 cp .env.example .env
-# Edit .env with your secret key
+# Edit .env with your secret key and database password
 
-# 5. Run migrations
+# 5. Create the database and its user (use the same password as .env)
+# CREATEDB lets the tests create their own database
+sudo -u postgres psql -c "CREATE USER elkroup WITH CREATEDB PASSWORD 'your-database-password-here'"
+sudo -u postgres createdb -O elkroup elkroup
+
+# 6. Run migrations
 python manage.py migrate
 
-# 6. Create a superuser (optional)
+# 7. Create a superuser (optional)
 python manage.py createsuperuser
 
-# 7. Start Redis
+# 8. Start Redis
 redis-server
 
-# 8. Start the server
+# 9. Start the server
 DJANGO_SETTINGS_MODULE=config.settings daphne -p 8000 config.asgi:application
 ```
 
@@ -197,14 +203,20 @@ Create a `.env` file in the project root:
 SECRET_KEY=your-secret-key-here
 DEBUG=True
 FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+POSTGRES_DB=elkroup
+POSTGRES_USER=elkroup
+POSTGRES_PASSWORD=your-database-password-here
 ```
 
-`FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API.
+`FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
 ### Running the Tests
 
 ```bash
 python manage.py test apps.users apps.posts apps.chat
+
+# or inside Docker
+docker compose exec backend python manage.py test apps.users apps.posts apps.chat
 ```
 
 ---
