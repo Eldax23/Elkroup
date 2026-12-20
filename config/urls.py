@@ -25,7 +25,8 @@ urlpatterns = [
     path('chat-test/', TemplateView.as_view(template_name='chat_tester.html'), name='chat-test'),
     path('api/' , include('apps.users.urls')),
     path('api/' , include('apps.posts.urls')),
-    path('api/' , include('apps.chat.urls'))
+    path('api/' , include('apps.chat.urls')),
+    path('api/' , include('apps.pets.urls'))
 ]
 
 # serve the uploaded files (only works when DEBUG is True)
