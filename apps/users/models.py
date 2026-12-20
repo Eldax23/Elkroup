@@ -32,6 +32,13 @@ class User(AbstractUser):
             is_following=models.Exists(my_follows)
         )
 
+    # makes other requests that lock any of these users wait until the current transaction ends
+    # always locked in the same order , so two requests can't wait for each other forever
+    @classmethod
+    def lock(cls , *users):
+        rows = cls.objects.select_for_update(no_key=True).filter(pk__in=[user.pk for user in users])
+        list(rows.order_by('pk').values_list('pk'))
+
 # each User uploads -> many posts (one to many)
 
 
