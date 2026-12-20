@@ -3,6 +3,7 @@ from .models import Post , Comment
 from apps.pets.models import Pet
 from apps.users.serializers import UserSerializer
 from config.images import clean_photo
+from config.serializers import ValidateAgainMixin
 
 # the basic info of the pet that a post is about
 class PostPetSerializer(serializers.ModelSerializer):
@@ -12,7 +13,7 @@ class PostPetSerializer(serializers.ModelSerializer):
 
 
 # used for both creating and updating posts
-class WritePostMixin(serializers.Serializer):
+class WritePostMixin(ValidateAgainMixin , serializers.Serializer):
     pet_id = serializers.PrimaryKeyRelatedField(source='pet' , queryset=Pet.objects.all()
                                                 , write_only=True , required=False , allow_null=True)
 

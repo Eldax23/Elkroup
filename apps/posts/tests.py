@@ -1,5 +1,6 @@
 import io
 import tempfile
+from unittest import mock
 
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -161,3 +162,19 @@ class DuplicateRequestTests(TransactionTestCase):
         # every request switches it , so half of them like and the other half unlike
         self.assertEqual(sorted(run_together(like)) , [False] * 4 + [True] * 4)
         self.assertFalse(Like.objects.exists())
+
+    def test_the_pet_is_deleted_before_saving_the_post(self):
+        alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+        pet = Pet.objects.create(owner=alice , name='Mishmish' , species='cat')
+        client = APIClient()
+        client.force_authenticate(alice)
+
+        # deleted by another request right after the validation
+        def delete_pet(serializer , value):
+            Pet.objects.filter(pk=value.pk).delete()
+            return value
+
+        with mock.patch('apps.posts.serializers.WritePostMixin.validate_pet_id' , delete_pet):
+            res = client.post('/api/posts/' , {'content': 'x' , 'pet_id': pet.pk})
+        self.assertEqual((res.status_code , set(res.data)) , (400 , {'pet_id'}))
+        self.assertFalse(Post.objects.exists())
