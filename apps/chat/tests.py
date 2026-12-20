@@ -10,6 +10,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.users.models import User
 from config.asgi import application
+from config.testing import run_together
 from .models import Room , Message
 
 
@@ -62,6 +63,16 @@ class RoomTests(APITestCase):
         self.assertEqual(len(page['results']) , 30)
         self.assertEqual(page['results'][0]['content'] , '34')
         self.assertEqual(len(self.client.get(page['next']).data['results']) , 5)
+
+
+class DuplicateRequestTests(TransactionTestCase):
+    def test_both_users_opening_a_dm_at_the_same_time(self):
+        alice , bob , _ = create_users()
+        pairs = [(alice , bob) , (bob , alice)] * 4
+        results = run_together(lambda: Room.get_or_create_dm(*pairs.pop()))
+        self.assertEqual(len({room.pk for room , _ in results}) , 1)
+        self.assertEqual(sum(created for _ , created in results) , 1)
+        self.assertEqual(Room.objects.count() , 1)
 
 
 # using the in memory layer so the tests don't need redis

@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import models , transaction
 from django.db.models.functions import Coalesce
 from apps.users.models import User
 
@@ -42,9 +42,12 @@ class Room(models.Model):
         ).order_by('-last_activity')
 
     @classmethod
+    @transaction.atomic
     def get_or_create_dm(cls , user_a , user_b):
         # check if there is an existing room between two users
         # if not , then create one
+        # both users are locked , so opening it twice at the same time doesn't create two rooms
+        User.lock(user_a , user_b)
 
         rooms = cls.objects.filter(is_dm=True , members=user_a).filter(members=user_b)
         if rooms.exists():
