@@ -1,7 +1,17 @@
 from rest_framework import serializers
 
 from apps.users.serializers import UserSerializer
-from .models import Pet , PetOwnership
+from .images import clean_photo
+from .models import Pet , PetOwnership , PetPhoto
+
+
+class PetPhotoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PetPhoto
+        fields = ('id' , 'image' , 'created_at')
+
+    def validate_image(self , image):
+        return clean_photo(image)
 
 
 class PetOwnershipSerializer(serializers.ModelSerializer):
@@ -15,6 +25,7 @@ class PetOwnershipSerializer(serializers.ModelSerializer):
 
 class PetSerializer(serializers.ModelSerializer):
     owner = UserSerializer(read_only=True)
+    photos = PetPhotoSerializer(many=True , read_only=True)
     # all the owners of this pet , the current one is the last
     owners = PetOwnershipSerializer(source='ownerships' , many=True , read_only=True)
 
@@ -22,4 +33,4 @@ class PetSerializer(serializers.ModelSerializer):
         model = Pet
         fields = ('id' , 'owner' , 'name' , 'species' , 'breed' , 'sex' , 'birth_date' , 'about'
                   , 'vaccinated' , 'neutered' , 'good_with_kids' , 'good_with_cats' , 'good_with_dogs'
-                  , 'owners' , 'created_at')
+                  , 'photos' , 'owners' , 'created_at')

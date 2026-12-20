@@ -1,11 +1,18 @@
+import io
+import os
+import tempfile
 from datetime import timedelta
 
+from PIL import Image
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError , transaction
+from django.test import TransactionTestCase , override_settings
 from django.utils import timezone
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient , APITestCase
 
 from apps.users.models import User
-from .models import Pet
+from config.testing import run_together
+from .models import Pet , PetPhoto
 
 
 def create_users():
@@ -13,6 +20,12 @@ def create_users():
         User.objects.create_user(username=name , email=f'{name}@example.com' , password='StrongPass123!')
         for name in ('alice' , 'bob')
     ]
+
+
+def photo(file_format='PNG' , size=(4 , 2) , exif=None):
+    file = io.BytesIO()
+    Image.new('RGB' , size).save(file , file_format , **({'exif': exif} if exif else {}))
+    return SimpleUploadedFile(f'home.{file_format.lower()}' , file.getvalue() , f'image/{file_format.lower()}')
 
 
 class PetTests(APITestCase):
@@ -79,3 +92,90 @@ class PetTests(APITestCase):
         # the pets , their photos , their ownerships and the previous owners
         with self.assertNumQueries(4):
             self.client.get('/api/pets/')
+
+
+# the files are only deleted after the transaction ends , which doesn't happen in a normal TestCase
+class PetPhotoTests(TransactionTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(folder.name , 'pets')
+        settings = override_settings(MEDIA_ROOT=folder.name)
+        settings.enable()
+        self.addCleanup(settings.disable)
+
+        self.alice , self.bob = create_users()
+        self.pet = Pet.objects.create(owner=self.alice , name='Mishmish' , species='cat')
+        self.url = f'/api/pets/{self.pet.pk}/photos/'
+        self.client = APIClient()
+        self.client.force_authenticate(self.alice)
+
+    def upload(self , image):
+        return self.client.post(self.url , {'image': image} , format='multipart')
+
+    def test_add_and_delete_photos(self):
+        first , second = [self.upload(photo(file_format)) for file_format in ('PNG' , 'WEBP')]
+        self.assertEqual((first.status_code , second.status_code) , (201 , 201))
+        photos = self.client.get(f'/api/pets/{self.pet.pk}/').data['photos']
+        self.assertEqual([p['id'] for p in photos] , [first.data['id'] , second.data['id']])
+        self.assertEqual(len(os.listdir(self.folder)) , 2)
+
+        # the file is deleted with the photo , and when the pet is deleted
+        self.assertEqual(self.client.delete(f"{self.url}{first.data['id']}/").status_code , 204)
+        self.assertEqual(len(os.listdir(self.folder)) , 1)
+        self.client.delete(f'/api/pets/{self.pet.pk}/')
+        self.assertEqual(os.listdir(self.folder) , [])
+
+    def test_only_the_owner_can_change_photos(self):
+        pk = self.upload(photo()).data['id']
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.upload(photo()).status_code , 403)
+        self.assertEqual(self.client.delete(f'{self.url}{pk}/').status_code , 404)
+        self.assertEqual(PetPhoto.objects.count() , 1)
+
+    def test_location_is_removed(self):
+        exif = Image.Exif()
+        # the photo is rotated , and it has a gps location
+        exif[0x0112] = 6
+        exif.get_ifd(0x8825).update({1: 'N' , 2: (30.0 , 2.0 , 0.0)})
+        image = photo('JPEG' , exif=exif)
+        self.assertTrue(Image.open(image).getexif().get_ifd(0x8825))
+        image.seek(0)
+
+        self.assertEqual(self.upload(image).status_code , 201)
+        with Image.open(PetPhoto.objects.get().image.path) as saved:
+            self.assertEqual(dict(saved.getexif()) , {})
+            self.assertEqual(saved.size , (2 , 4))
+        self.assertNotIn('home' , PetPhoto.objects.get().image.name)
+
+    def test_large_photos_are_resized(self):
+        self.upload(photo(size=(4096 , 1024)))
+        with Image.open(PetPhoto.objects.get().image.path) as saved:
+            self.assertEqual(saved.size , (2048 , 512))
+
+    def test_invalid_photos(self):
+        noise = Image.effect_noise((200 , 200) , 50)
+        file = io.BytesIO()
+        noise.save(file , 'JPEG')
+        files = {
+            'not an image': b'hello',
+            'cut in half': file.getvalue()[:len(file.getvalue()) // 2],
+            'gif': photo('GIF').read(),
+            'too many pixels': photo(size=(10000 , 5001)).read(),
+            'too large': photo().read() + b'0' * 10 * 1024 * 1024,
+        }
+        for name , content in files.items():
+            res = self.upload(SimpleUploadedFile('pic.jpg' , content , 'image/jpeg'))
+            self.assertEqual((res.status_code , set(res.data)) , (400 , {'image'}) , name)
+
+    def test_photos_limit(self):
+        for _ in range(PetPhoto.LIMIT - 1):
+            PetPhoto.objects.create(pet=self.pet , image='pets/x.png')
+
+        def upload():
+            client = APIClient()
+            client.force_authenticate(self.alice)
+            return client.post(self.url , {'image': photo()} , format='multipart').status_code
+
+        # only one place is left
+        self.assertEqual(sorted(run_together(upload , times=4)) , [201 , 400 , 400 , 400])
