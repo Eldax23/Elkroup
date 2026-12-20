@@ -7,7 +7,7 @@ from unittest import mock
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError , transaction
-from django.test import TransactionTestCase , override_settings
+from django.test import Client , TransactionTestCase , override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient , APITestCase
 
@@ -100,6 +100,20 @@ class PetTests(APITestCase):
         # the pets , their photos , their ownerships and the previous owners
         with self.assertNumQueries(4):
             self.client.get('/api/pets/')
+
+    def test_admin_cannot_skip_the_rules(self):
+        admin = User.objects.create_superuser(username='admin' , email='admin@example.com' , password='StrongPass123!')
+        # the admin pages use sessions instead of tokens
+        client = Client()
+        client.force_login(admin)
+        self.assertEqual(client.get('/admin/pets/petphoto/').status_code , 200)
+        self.assertEqual(client.get('/admin/pets/petphoto/add/').status_code , 403)
+
+        url = f'/admin/pets/pet/{self.pet.pk}/change/'
+        data = {'name': 'Simba' , 'species': 'cat' , 'sex': 'male' , 'owner': self.bob.pk}
+        self.assertEqual(client.post(url , data).status_code , 302)
+        self.pet.refresh_from_db()
+        self.assertEqual((self.pet.name , self.pet.owner) , ('Simba' , self.alice))
 
 
 class CareSheetTests(APITestCase):
