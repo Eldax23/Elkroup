@@ -38,6 +38,12 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 - User profiles with follow counts
 - Search for users by username
 
+### Pets
+- Pet profiles with species, age, health and who they get along with
+- Up to 10 photos for each pet, the location saved by the phone is removed from them
+- Owner history that stays with the pet
+- Private care sheet (food, medicine, vet and emergency contact), only visible to the owner
+
 ### Real-time Chat
 - DMs between two users
 - Group chat for multiple users
@@ -60,7 +66,8 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 ├── apps/
 │   ├── users/       # auth, profiles, follow graph
 │   ├── posts/       # posts, likes, comments, feed
-│   └── chat/        # rooms, messages, WS consumers, test template
+│   ├── chat/        # rooms, messages, WS consumers, test template
+│   └── pets/        # pet profiles, photos, owner history, care sheets
 ├── manage.py
 └── requirements.txt
 ```
@@ -132,6 +139,48 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `sender_id` | FK → user | |
 | `content` | text | |
 | `created_at` | datetime | auto-set on create |
+
+### pets\_pet
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `owner_id` | FK → user | the current owner |
+| `name` | varchar | |
+| `species` | varchar | `cat`, `dog`, `bird`, `rabbit`, `hamster`, `fish`, `turtle` or `other` |
+| `breed` | varchar | optional |
+| `sex` | varchar | `male`, `female` or `unknown` |
+| `birth_date` | date | optional, can be an estimate |
+| `about` | text | optional |
+| `vaccinated`, `neutered` | boolean | `null` if the owner didn't say |
+| `good_with_kids`, `good_with_cats`, `good_with_dogs` | boolean | `null` if the owner didn't say |
+| `created_at` | datetime | auto-set on create |
+
+### pets\_petownership
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `pet_id` | FK → pet | |
+| `owner_id` | FK → user | `null` if the user deleted his account |
+| `started_at` | datetime | |
+| `ended_at` | datetime | `null` for the current owner, only one for each pet |
+
+### pets\_petphoto
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `pet_id` | FK → pet | |
+| `image` | varchar | file path |
+| `created_at` | datetime | auto-set on create |
+
+### pets\_caresheet
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `pet_id` | FK → pet | unique, one sheet for each pet |
+| `food`, `medicine`, `routine`, `notes` | text | optional |
+| `vet_name`, `vet_phone` | varchar | optional |
+| `emergency_name`, `emergency_phone` | varchar | optional |
+| `updated_at` | datetime | auto-set on update |
 
 ---
 
@@ -213,10 +262,10 @@ POSTGRES_PASSWORD=your-database-password-here
 ### Running the Tests
 
 ```bash
-python manage.py test apps.users apps.posts apps.chat
+python manage.py test apps.users apps.posts apps.chat apps.pets
 
 # or inside Docker
-docker compose exec backend python manage.py test apps.users apps.posts apps.chat
+docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets
 ```
 
 ---
@@ -283,6 +332,23 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/posts/:id/comments/` | `PRIVATE` | Add a comment — include `parent` id for a reply |
 | `PATCH` | `/api/comments/:id/` | `PRIVATE` | Edit your comment |
 | `DELETE` | `/api/comments/:id/` | `PRIVATE` | Delete your comment |
+
+---
+
+### Pets
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/pets/` | `PRIVATE` | List your own pets |
+| `POST` | `/api/pets/` | `PRIVATE` | Add a pet — `name` and `species` are required |
+| `GET` | `/api/pets/:id/` | `PRIVATE` | Get a pet with its photos and owner history |
+| `PATCH` | `/api/pets/:id/` | `PRIVATE` | Edit your pet |
+| `DELETE` | `/api/pets/:id/` | `PRIVATE` | Delete your pet and its photos |
+| `GET` | `/api/users/:username/pets/` | `PRIVATE` | List a user's pets |
+| `POST` | `/api/pets/:id/photos/` | `PRIVATE` | Add a photo to your pet — `image` file (JPEG, PNG or WebP, up to 10 MB) |
+| `DELETE` | `/api/pets/:id/photos/:photo_id/` | `PRIVATE` | Delete a photo of your pet |
+| `GET` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Get the care sheet of your pet |
+| `PATCH` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Edit the care sheet of your pet |
 
 ---
 
