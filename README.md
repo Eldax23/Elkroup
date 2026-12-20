@@ -26,6 +26,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 
 ### Feed & Posts
 - Create posts with text and an optional image
+- Tag one of your pets in a post
 - Cursor-based paginated feed
 - Discover endpoint (all posts) and personal feed (followed users only)
 - Like / unlike toggle
@@ -37,10 +38,12 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 - Followers / following lists
 - User profiles with follow counts
 - Search for users by username
+- The location saved by the phone is removed from every uploaded photo
 
 ### Pets
 - Pet profiles with species, age, health and who they get along with
-- Up to 10 photos for each pet, the location saved by the phone is removed from them
+- Up to 10 photos for each pet
+- Posts about each pet in one place
 - Owner history that stays with the pet
 - Private care sheet (food, medicine, vet and emergency contact), only visible to the owner
 
@@ -102,6 +105,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `author_id` | FK → user | |
 | `content` | text | |
 | `image` | varchar | file path, optional |
+| `pet_id` | FK → pet | the pet this post is about, optional |
 | `created_at` | datetime | auto-set on create |
 
 ### posts\_like
@@ -323,7 +327,7 @@ Two access levels are used across all endpoints:
 |---|---|---|---|
 | `GET` | `/api/feed/` | `PRIVATE` | Paginated feed from users you follow |
 | `GET` | `/api/discover/` | `PRIVATE` | Paginated feed of all posts |
-| `POST` | `/api/posts/` | `PRIVATE` | Create a post — `content` + optional `image` file |
+| `POST` | `/api/posts/` | `PRIVATE` | Create a post — `content` + optional `image` file and `pet_id` (one of your pets) |
 | `GET` | `/api/posts/:id/` | `PRIVATE` | Get a single post by id |
 | `PATCH` | `/api/posts/:id/` | `PRIVATE` | Edit your post |
 | `DELETE` | `/api/posts/:id/` | `PRIVATE` | Delete your post |
@@ -344,6 +348,7 @@ Two access levels are used across all endpoints:
 | `GET` | `/api/pets/:id/` | `PRIVATE` | Get a pet with its photos and owner history |
 | `PATCH` | `/api/pets/:id/` | `PRIVATE` | Edit your pet |
 | `DELETE` | `/api/pets/:id/` | `PRIVATE` | Delete your pet and its photos |
+| `GET` | `/api/pets/:id/posts/` | `PRIVATE` | List all posts about a pet |
 | `GET` | `/api/users/:username/pets/` | `PRIVATE` | List a user's pets |
 | `POST` | `/api/pets/:id/photos/` | `PRIVATE` | Add a photo to your pet — `image` file (JPEG, PNG or WebP, up to 10 MB) |
 | `DELETE` | `/api/pets/:id/photos/:photo_id/` | `PRIVATE` | Delete a photo of your pet |
