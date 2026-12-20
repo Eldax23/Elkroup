@@ -1,7 +1,7 @@
 import tempfile
 
 from PIL import Image
-from django.test import TransactionTestCase , override_settings
+from django.test import Client , TransactionTestCase , override_settings
 from rest_framework.test import APIClient , APITestCase
 
 from config.testing import location_exif , photo , run_together
@@ -48,6 +48,21 @@ class UserTests(APITestCase):
         # it can still be removed
         res = self.client.patch('/api/users/myprofile/' , {'profile_pic': None} , format='json')
         self.assertEqual((res.status_code , res.data['profile_pic']) , (200 , None))
+
+    def test_users_added_from_the_admin_pages_can_login(self):
+        User.objects.filter(pk=self.alice.pk).update(is_staff=True , is_superuser=True)
+        # the admin pages use sessions instead of tokens
+        client = Client()
+        client.force_login(self.alice)
+        for page in ('' , 'add/' , f'{self.bob.pk}/change/'):
+            self.assertEqual(client.get(f'/admin/users/user/{page}').status_code , 200 , page)
+
+        password = 'StrongPass123!'
+        data = {'username': 'carol' , 'email': 'carol@example.com'}
+        client.post('/admin/users/user/add/' , {**data , 'password': password , 'password1': password , 'password2': password})
+        self.assertNotEqual(User.objects.get(username='carol').password , password)
+        res = self.client.post('/api/auth/login/' , {'email': 'carol@example.com' , 'password': password})
+        self.assertEqual(res.status_code , 200)
 
     def test_follow_info(self):
         self.assertEqual(self.client.post('/api/users/bob/follow/').data , {'following': True})
