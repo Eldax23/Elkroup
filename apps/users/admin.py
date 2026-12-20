@@ -7,7 +7,7 @@ from .models import User
 # the default one from django hashes the passwords
 @admin.register(User)
 class UserAdmin(DefaultUserAdmin):
-    fieldsets = DefaultUserAdmin.fieldsets + (('Profile' , {'fields': ('bio' , 'profile_pic')}) ,)
+    fieldsets = DefaultUserAdmin.fieldsets + (('Profile' , {'fields': ('bio' , 'profile_pic' , 'email_verified')}) ,)
     add_fieldsets = (
         (None , {'fields': ('username' , 'email' , 'password1' , 'password2')}),
     )

@@ -29,6 +29,12 @@ class UserTests(APITestCase):
         self.assertEqual(self.client.get('/api/users/myprofile/').data['email'] , 'alice@example.com')
         self.assertNotIn('email' , self.client.get('/api/users/bob/').data)
 
+    def test_email_verified_is_public_but_cant_be_changed(self):
+        self.assertFalse(self.client.get('/api/users/bob/').data['email_verified'])
+        self.client.patch('/api/users/myprofile/' , {'email_verified': True} , format='json')
+        self.alice.refresh_from_db()
+        self.assertFalse(self.alice.email_verified)
+
     def test_patch_profile(self):
         res = self.client.patch('/api/users/myprofile/' , {'bio': 'hello' , 'email': 'new@example.com'})
         self.assertEqual(res.status_code , 200)

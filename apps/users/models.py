@@ -17,6 +17,8 @@ def count_rows(model , field):
 
 class User(AbstractUser):
     email = models.EmailField(unique=True)
+    # set after the user opens the link that was sent to his email
+    email_verified = models.BooleanField(default=False)
     bio = models.TextField(blank=True)
     profile_pic = models.ImageField(upload_to='profiles/' , blank=True  , null=True)
     created_at = models.DateTimeField(auto_now_add=True)
