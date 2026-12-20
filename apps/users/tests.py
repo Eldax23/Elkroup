@@ -7,6 +7,7 @@ from urllib.parse import parse_qs , urlparse
 from PIL import Image
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.core.cache import cache
 from django.test import Client , TransactionTestCase , override_settings
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.test import APIClient , APITestCase
@@ -140,6 +141,8 @@ class DuplicateRequestTests(TransactionTestCase):
 
 class EmailVerificationTests(APITestCase):
     def setUp(self):
+        # the limit of the resend endpoint is saved in the cache
+        cache.clear()
         self.data = {'username': 'carol' , 'email': 'carol@example.com' , 'password': 'StrongPass123!'}
 
     def register(self):
@@ -207,4 +210,27 @@ class EmailVerificationTests(APITestCase):
         with self.assertLogs('apps.users.emails' , 'ERROR'):
             user = self.register()
         self.assertFalse(user.email_verified)
+
+    def test_resend(self):
+        user = self.register()
+        first = self.link()
+        self.client.force_authenticate(user)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.client.post('/api/auth/verify-email/resend/').status_code , 200)
+        self.assertEqual(len(mail.outbox) , 2)
+        # both links work until one of them is used
+        self.assertEqual(self.verify(first).status_code , 200)
+        self.assertEqual(self.verify(self.link()).status_code , 400)
+        # each request loads the user again , so it knows that he is verified now
+        user.refresh_from_db()
+        self.client.force_authenticate(user)
+        self.assertEqual(self.client.post('/api/auth/verify-email/resend/').status_code , 400)
+
+    def test_resend_is_limited(self):
+        user = self.register()
+        self.client.force_authenticate(user)
+        statuses = [self.client.post('/api/auth/verify-email/resend/').status_code for _ in range(4)]
+        self.assertEqual(statuses , [200 , 200 , 200 , 429])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.post('/api/auth/verify-email/resend/').status_code , 401)
 

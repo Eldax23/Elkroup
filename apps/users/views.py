@@ -2,7 +2,8 @@ from rest_framework import generics , status , permissions
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework.response import Response
-from rest_framework.decorators import api_view , permission_classes
+from rest_framework.decorators import api_view , permission_classes , throttle_classes
+from rest_framework.throttling import UserRateThrottle
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 # Create your views here.
@@ -43,6 +44,21 @@ class RegisterView(generics.CreateAPIView):
                 'access': f"{access}"
             }
         } , status=status.HTTP_201_CREATED)
+
+
+class ResendVerificationThrottle(UserRateThrottle):
+    rate = '3/hour'
+
+
+@api_view(['POST'])
+@permission_classes([permissions.IsAuthenticated])
+@throttle_classes([ResendVerificationThrottle])
+def resend_verification_email(request):
+    if request.user.email_verified:
+        return Response({'detail': 'your email is already verified'} , status=status.HTTP_400_BAD_REQUEST)
+
+    send_verification_email(request.user)
+    return Response({'detail': 'a new link was sent to your email'})
 
 
 # opened from the link in the email , so it doesn't need a token
