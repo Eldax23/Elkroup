@@ -42,3 +42,12 @@ def location_exif():
     exif[0x0112] = 6
     exif.get_ifd(0x8825).update({1: 'N' , 2: (30.0 , 2.0 , 0.0)})
     return exif
+
+
+# an email backend that always fails , like a mail server that is down
+class BrokenEmailBackend:
+    def __init__(self , *args , **kwargs):
+        pass
+
+    def send_messages(self , messages):
+        raise ConnectionRefusedError('the mail server is down')

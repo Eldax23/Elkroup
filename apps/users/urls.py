@@ -10,6 +10,7 @@ urlpatterns = [
     path('auth/login/' , TokenObtainPairView.as_view() , name = 'login'),
     path('auth/refresh/' , TokenRefreshView.as_view() , name = 'refresh_token'),
     path('auth/logout/' , views.logout_view),
+    path('auth/verify-email/' , views.verify_email , name='verify-email'),
     # profiles
     path('users/' , views.UserSearchView.as_view() , name='user-search'),
     path('users/myprofile/' , views.MyProfileView.as_view() , name = 'my_profile'),

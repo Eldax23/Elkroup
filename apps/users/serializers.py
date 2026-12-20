@@ -1,7 +1,9 @@
+from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from config.images import clean_photo
 from config.serializers import ValidateAgainMixin
+from .emails import email_verification_token
 from .models import User
 
 
@@ -17,6 +19,25 @@ class RegisterSerializer(ValidateAgainMixin , serializers.ModelSerializer):
         return User.objects.create_user(**validated_data)
 
     
+
+class VerifyEmailSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+
+    def validate(self , data):
+        try:
+            pk = urlsafe_base64_decode(data['uid']).decode()
+            user = User.objects.get(pk=int(pk))
+        except (ValueError , OverflowError , User.DoesNotExist):
+            user = None
+
+        # the same error for everything , so it doesn't tell which users exist
+        if user is None or not email_verification_token.check_token(user , data['token']):
+            raise serializers.ValidationError('the link is invalid or expired')
+
+        data['user'] = user
+        return data
+
 
 class UpdateProfileSerializer(ValidateAgainMixin , serializers.ModelSerializer):
     class Meta:
