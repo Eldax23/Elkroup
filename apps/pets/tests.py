@@ -2,6 +2,7 @@ import io
 import os
 import tempfile
 from datetime import timedelta
+from unittest import mock
 
 from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -190,6 +191,11 @@ class PetPhotoTests(TransactionTestCase):
         for name , content in files.items():
             res = self.upload(SimpleUploadedFile('pic.jpg' , content , 'image/jpeg'))
             self.assertEqual((res.status_code , set(res.data)) , (400 , {'image'}) , name)
+
+    def test_broken_hidden_info(self):
+        # pillow can raise any error while reading it , not just the expected ones
+        with mock.patch('apps.pets.images.ImageOps.exif_transpose' , side_effect=TypeError):
+            self.assertEqual(self.upload(photo()).status_code , 400)
 
     def test_photos_limit(self):
         for _ in range(PetPhoto.LIMIT - 1):
