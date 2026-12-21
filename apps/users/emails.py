@@ -32,11 +32,13 @@ def send_verification_email(user):
     if settings.DEBUG:
         logger.info('verification link for user %s: %s' , user.pk , link)
 
+    # the username isn't included , because anyone can register with the email of someone else
+    # and a username like evil.com would be shown to him as a link
     def send():
         try:
             send_mail(
                 'Verify your email',
-                f'Hi {user.username},\n\nOpen this link to verify your email:\n{link}\n\n'
+                f'Hi,\n\nOpen this link to verify your email:\n{link}\n\n'
                 'If you didn\'t create an account , you can ignore this email.',
                 None,
                 [user.email],
