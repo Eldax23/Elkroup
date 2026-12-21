@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from apps.pets.models import Pet
 from apps.users.serializers import UserSerializer
-from .models import SitterProfile
+from .models import Governorate , SitterProfile
 
 
 class SitterPetSerializer(serializers.ModelSerializer):
@@ -26,3 +26,9 @@ class SitterProfileSerializer(serializers.ModelSerializer):
     def validate_accepts(self , species):
         # without duplicates
         return sorted(set(species))
+
+
+# the filters in the url of the sitters list
+class SitterFilterSerializer(serializers.Serializer):
+    governorate = serializers.ChoiceField(choices=Governorate.choices , required=False)
+    species = serializers.ChoiceField(choices=Pet.Species.choices , required=False)
