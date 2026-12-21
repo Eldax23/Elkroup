@@ -52,6 +52,26 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+}
+
+# the api docs in /api/docs/
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Elkroup API',
+    'DESCRIPTION': (
+        'To try the private endpoints: register or login , copy the `access` token , '
+        'then press **Authorize** and paste it.'
+    ),
+    'VERSION': '1.0.0',
+    'SCHEMA_PATH_PREFIX': '/api/',
+    'SERVE_INCLUDE_SCHEMA': False,
+    # what is sent and what is returned are different (uploading a file returns its url)
+    'COMPONENT_SPLIT_REQUEST': True,
+    # stay logged in after refreshing the page
+    'SWAGGER_UI_SETTINGS': {'persistAuthorization': True},
+    # a fixed version , so the page doesn't load new code that nobody checked
+    'SWAGGER_UI_DIST': 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0',
+    'SWAGGER_UI_FAVICON_HREF': 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/favicon-32x32.png',
 }
 
 SIMPLE_JWT = {
@@ -81,6 +101,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
+    'drf_spectacular',
     'apps.users',
     'apps.posts',
     'apps.chat',

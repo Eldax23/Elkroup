@@ -19,12 +19,16 @@ from django.urls import path , include
 from django.views.generic import TemplateView
 from django.conf import settings
 from django.conf.urls.static import static
+from drf_spectacular.views import SpectacularAPIView , SpectacularSwaggerView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('chat-test/', TemplateView.as_view(template_name='chat_tester.html'), name='chat-test'),
     # opened from the link in the email , until the frontend has its own page
     path('verify-email', TemplateView.as_view(template_name='verify_email.html'), name='verify-email-page'),
+    # the api docs
+    path('api/schema/' , SpectacularAPIView.as_view() , name='schema'),
+    path('api/docs/' , SpectacularSwaggerView.as_view(url_name='schema') , name='docs'),
     path('api/' , include('apps.users.urls')),
     path('api/' , include('apps.posts.urls')),
     path('api/' , include('apps.chat.urls')),
