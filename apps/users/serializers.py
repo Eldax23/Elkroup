@@ -55,6 +55,13 @@ class UpdateProfileSerializer(ValidateAgainMixin , serializers.ModelSerializer):
     def validate_profile_pic(self , image):
         return clean_photo(image) if image else image
 
+    def update(self , user , validated_data):
+        for field , value in validated_data.items():
+            setattr(user , field , value)
+        # only save what was edited , so it doesn't undo a change from another request (like verifying the email)
+        user.save(update_fields=list(validated_data))
+        return user
+
 
 # public info of a user (what other users can see)
 class UserSerializer(serializers.ModelSerializer):
