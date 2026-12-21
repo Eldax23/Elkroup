@@ -191,6 +191,12 @@ class EmailVerificationTests(APITestCase):
         User.objects.filter(pk=user.pk).update(email='new@example.com')
         self.assertEqual(self.verify(self.link()).status_code , 400)
 
+    def test_old_tokens_are_ignored(self):
+        # the browser could still send the expired token of the last login
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer expired')
+        self.register()
+        self.assertEqual(self.verify(self.link()).status_code , 200)
+
     def test_link_expires(self):
         self.register()
         with mock.patch.object(email_verification_token , '_now' , return_value=datetime.now() + timedelta(days=4)):
