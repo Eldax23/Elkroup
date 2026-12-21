@@ -1,3 +1,4 @@
+import io
 import re
 import tempfile
 from datetime import datetime , timedelta
@@ -195,15 +196,16 @@ class EmailVerificationTests(APITestCase):
         token = default_token_generator.make_token(user)
         self.assertEqual(self.verify({**self.link() , 'token': token}).status_code , 400)
 
-    def test_link_is_logged_only_while_developing(self):
-        with self.settings(DEBUG=True) , self.assertLogs('apps.users.emails' , 'INFO') as logs:
-            self.register()
-        self.assertIn(self.link()['token'] , logs.output[0])
-
-        self.data = {'username': 'dave' , 'email': 'dave@example.com' , 'password': 'StrongPass123!'}
-        with self.assertNoLogs('apps.users.emails' , 'INFO'):
-            with self.captureOnCommitCallbacks(execute=True):
-                self.client.post('/api/auth/register/' , self.data)
+    @override_settings(EMAIL_BACKEND='config.emails.ReadableEmailBackend')
+    def test_printed_link_can_be_copied(self):
+        with mock.patch('sys.stdout' , io.StringIO()) as terminal:
+            user = self.register()
+        links = re.findall(r'http\S+' , terminal.getvalue())
+        self.assertEqual(len(links) , 1)
+        query = parse_qs(urlparse(links[0]).query)
+        self.assertEqual(self.verify({'uid': query['uid'][0] , 'token': query['token'][0]}).status_code , 200)
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
 
     @override_settings(EMAIL_BACKEND='config.testing.BrokenEmailBackend')
     def test_registering_works_when_the_email_cant_be_sent(self):
