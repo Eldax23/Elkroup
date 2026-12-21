@@ -191,8 +191,8 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS' , 'True') == 'True'
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL' , 'Elkroup <no-reply@localhost>')
 
-# the page of the frontend that the links in the emails open
-FRONTEND_URL = os.getenv('FRONTEND_URL' , FRONTEND_ORIGINS[0] if FRONTEND_ORIGINS else 'http://localhost:5173').rstrip('/')
+# the links in the emails open this url , it's the backend itself until there is a frontend
+FRONTEND_URL = (os.getenv('FRONTEND_URL') or 'http://localhost:8000').rstrip('/')
 
 # Logging Configuration
 LOGGING = {

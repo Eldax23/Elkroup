@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verify your email - Elkroup</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body { font-family: system-ui, sans-serif; background: #f4f4f5; color: #18181b; min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+    main { background: #fff; border: 1px solid #e4e4e7; border-radius: 12px; padding: 32px; width: 100%; max-width: 400px; text-align: center; }
+    h1 { font-size: 22px; margin-bottom: 8px; }
+    p { color: #52525b; line-height: 1.5; margin-bottom: 20px; }
+    button { width: 100%; padding: 12px; font-size: 16px; color: #fff; background: #15803d; border: 0; border-radius: 8px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Verify your email</h1>
+    <p id="message" role="status">Press the button to finish verifying your email.</p>
+    <button id="verify">Verify my email</button>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const message = document.getElementById('message');
+    const button = document.getElementById('verify');
+
+    // the user presses a button , because some email apps open the links by themselves to check them
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const response = await fetch("{% url 'verify-email' %}", {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid: params.get('uid'), token: params.get('token') })
+        });
+        message.textContent = response.ok
+          ? 'Your email is verified. You can close this page.'
+          : 'This link is invalid, expired or already used. Ask for a new one from your account.';
+        button.hidden = true;
+      } catch {
+        message.textContent = "Couldn't reach the server. Try again.";
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

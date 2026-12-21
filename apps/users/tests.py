@@ -163,13 +163,18 @@ class EmailVerificationTests(APITestCase):
         user = self.register()
         self.assertFalse(user.email_verified)
         self.assertEqual((len(mail.outbox) , mail.outbox[0].to) , (1 , ['carol@example.com']))
-        self.assertTrue(mail.outbox[0].body.split('http')[1].startswith('://localhost:5173/verify-email?'))
+        self.assertTrue(mail.outbox[0].body.split('http')[1].startswith('://localhost:8000/verify-email?'))
 
         self.assertEqual(self.verify(self.link()).data , {'email_verified': True})
         user.refresh_from_db()
         self.assertTrue(user.email_verified)
         # it only works once
         self.assertEqual(self.verify(self.link()).status_code , 400)
+
+    def test_link_opens_a_page(self):
+        self.register()
+        link = re.search(r'http\S+' , mail.outbox[0].body).group()
+        self.assertContains(self.client.get(link.replace('http://localhost:8000' , '')) , 'Verify my email')
 
     def test_invalid_links(self):
         self.register()

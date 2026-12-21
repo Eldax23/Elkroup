@@ -265,7 +265,7 @@ POSTGRES_PASSWORD=your-database-password-here
 
 `FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
-Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The verification link opens `FRONTEND_URL/verify-email?uid=...&token=...`, and the frontend sends `uid` and `token` to `/api/auth/verify-email/`. `FRONTEND_URL` is the first of `FRONTEND_ORIGINS` by default. To send real emails, set the `EMAIL_*` variables from `.env.example`.
+Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The verification link opens a simple page in the backend with a button to verify. When there is a frontend, set `FRONTEND_URL` to its url, and its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`. To send real emails, set the `EMAIL_*` variables from `.env.example`.
 
 ### Running the Tests
 
