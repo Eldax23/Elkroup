@@ -234,3 +234,15 @@ class EmailVerificationTests(APITestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.post('/api/auth/verify-email/resend/').status_code , 401)
 
+    def test_one_account_for_each_inbox(self):
+        self.register()
+        for email in ('Carol@example.com' , 'CAROL@EXAMPLE.COM' , 'carol@Example.com'):
+            res = self.client.post('/api/auth/register/' , {**self.data , 'username': 'other' , 'email': email})
+            self.assertEqual((res.status_code , set(res.data)) , (400 , {'email'}) , email)
+
+    def test_login_ignores_the_case_of_the_email(self):
+        self.data['email'] = 'Carol@Example.com'
+        self.assertEqual(self.register().email , 'carol@example.com')
+        for email in ('carol@example.com' , 'Carol@Example.com' , 'CAROL@EXAMPLE.COM'):
+            res = self.client.post('/api/auth/login/' , {'email': email , 'password': self.data['password']})
+            self.assertEqual(res.status_code , 200 , email)
