@@ -255,3 +255,9 @@ class EmailVerificationTests(APITestCase):
         self.assertEqual(self.client.patch('/api/users/myprofile/' , {'bio': 'hello'}).status_code , 200)
         user.refresh_from_db()
         self.assertEqual((user.bio , user.email_verified) , ('hello' , True))
+
+    def test_username_is_not_in_the_email(self):
+        self.data['username'] = 'www.evil.com'
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post('/api/auth/register/' , self.data)
+        self.assertNotIn('evil.com' , mail.outbox[0].body)
