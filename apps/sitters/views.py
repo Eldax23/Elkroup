@@ -6,7 +6,27 @@ from rest_framework.response import Response
 
 from apps.users.models import User
 from .models import SitterProfile
-from .serializers import SitterProfileSerializer
+from .pagination import SitterPagination
+from .serializers import SitterFilterSerializer , SitterProfileSerializer
+
+
+# list the available sitters , ex: /sitters/?governorate=cairo&species=cat
+class SitterListView(generics.ListAPIView):
+    serializer_class = SitterProfileSerializer
+    pagination_class = SitterPagination
+
+    def get_queryset(self):
+        filters = SitterFilterSerializer(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        # you can't be your own sitter
+        sitters = SitterProfile.objects.listed().exclude(user=self.request.user).with_details()
+
+        if 'governorate' in filters.validated_data:
+            sitters = sitters.filter(governorate=filters.validated_data['governorate'])
+        if 'species' in filters.validated_data:
+            sitters = sitters.filter(accepts__contains=[filters.validated_data['species']])
+
+        return sitters
 
 
 # create , see , edit or delete your own sitter profile

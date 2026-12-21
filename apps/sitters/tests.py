@@ -14,6 +14,10 @@ def create_user(name , **kwargs):
                                     , **{'email_verified': True , **kwargs})
 
 
+def create_sitter(name , **kwargs):
+    return SitterProfile.objects.create(user=create_user(name) , **{**DATA , **kwargs})
+
+
 class SitterTests(APITestCase):
     def setUp(self):
         self.alice = create_user('alice')
@@ -24,7 +28,7 @@ class SitterTests(APITestCase):
 
     def test_anonymous_users_get_401(self):
         self.client.force_authenticate(None)
-        for url in ('/api/sitters/me/' , '/api/users/alice/sitter/'):
+        for url in ('/api/sitters/' , '/api/sitters/me/' , '/api/users/alice/sitter/'):
             self.assertEqual(self.client.get(url).status_code , 401 , url)
 
     def test_create_and_edit(self):
@@ -63,6 +67,36 @@ class SitterTests(APITestCase):
         bob = create_user('bob')
         self.save(user=bob.pk)
         self.assertEqual(SitterProfile.objects.get().user , self.alice)
+
+    def test_list(self):
+        self.save()
+        create_sitter('bob')
+        create_sitter('carol' , governorate='giza' , accepts=['cat' , 'dog'])
+        create_sitter('away' , available=False)
+        unverified = create_sitter('unverified').user
+        User.objects.filter(pk=unverified.pk).update(email_verified=False)
+        banned = create_sitter('banned').user
+        User.objects.filter(pk=banned.pk).update(is_active=False)
+
+        def names(query=''):
+            return [sitter['user']['username'] for sitter in self.client.get('/api/sitters/' + query).data['results']]
+
+        self.assertEqual(names() , ['carol' , 'bob'])
+        self.assertEqual(names('?governorate=giza') , ['carol'])
+        self.assertEqual(names('?species=dog') , ['carol'])
+        self.assertEqual(names('?governorate=cairo&species=dog') , [])
+        self.assertEqual(self.client.get('/api/sitters/?governorate=paris').status_code , 400)
+
+        # still visible from his profile
+        self.assertFalse(self.client.get('/api/users/away/sitter/').data['available'])
+        self.assertEqual(self.client.get('/api/users/ghost/sitter/').status_code , 404)
+
+    def test_sitters_are_fetched_without_extra_queries(self):
+        for i in range(5):
+            Pet.objects.create(owner=create_sitter(f'sitter{i}').user , name='x' , species='cat')
+        # the sitters with their users , and their pets
+        with self.assertNumQueries(2):
+            self.assertEqual(len(self.client.get('/api/sitters/').data['results']) , 5)
 
 
 class DuplicateRequestTests(TransactionTestCase):
