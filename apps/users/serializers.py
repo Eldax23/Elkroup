@@ -1,5 +1,6 @@
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 from django.contrib.auth.password_validation import validate_password
 from config.images import clean_photo
 from config.serializers import ValidateAgainMixin
@@ -8,7 +9,14 @@ from .models import User
 
 
 
+# changed to lowercase before checking if it's already used
+class LowercaseEmailField(serializers.EmailField):
+    def to_internal_value(self , data):
+        return super().to_internal_value(data).lower()
+
+
 class RegisterSerializer(ValidateAgainMixin , serializers.ModelSerializer):
+    email = LowercaseEmailField(max_length=254 , validators=[UniqueValidator(User.objects.all())])
     password = serializers.CharField(write_only=True , validators = [validate_password])
     class Meta:
         model = User

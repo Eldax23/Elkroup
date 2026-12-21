@@ -1,7 +1,7 @@
 from django.db import models
 
 # Create your models here.
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser , UserManager as DefaultUserManager
 from django.db.models.functions import Coalesce
 
 from config.files import delete_unused_files
@@ -15,6 +15,14 @@ def count_rows(model , field):
     return Coalesce(models.Subquery(count) , 0)
 
 
+class UserManager(DefaultUserManager):
+    use_in_migrations = False
+
+    # used for logging in , so it works however the user types his email
+    def get_by_natural_key(self , email):
+        return super().get_by_natural_key(email.lower())
+
+
 class User(AbstractUser):
     email = models.EmailField(unique=True)
     # set after the user opens the link that was sent to his email
@@ -25,6 +33,13 @@ class User(AbstractUser):
 
     USERNAME_FIELD =  'email'
     REQUIRED_FIELDS = ['username']
+
+    objects = UserManager()
+
+    def save(self , *args , **kwargs):
+        # Ali@gmail.com and ali@gmail.com are the same inbox , so they can't be two accounts
+        self.email = self.email.lower()
+        super().save(*args , **kwargs)
 
     # adds the follow info of each user , from the point of view of the current user
     @classmethod
