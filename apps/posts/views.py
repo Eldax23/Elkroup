@@ -1,7 +1,8 @@
 from django.db import transaction
 from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404
-from rest_framework import generics , status , permissions
+from drf_spectacular.utils import extend_schema , extend_schema_view , inline_serializer
+from rest_framework import generics , serializers , status , permissions
 from rest_framework.response import Response
 from rest_framework.decorators import api_view , permission_classes
 from .serializers import PostSerializer , CreatePostSerializer , CommentSerializer
@@ -19,6 +20,9 @@ from .pagination import FeedPagination
 
 
 # Feedview (get the posts of the people you're currently following)
+@extend_schema_view(
+    get=extend_schema(summary='List the posts of the users you follow'),
+)
 class FeedView(generics.ListAPIView):
     serializer_class = PostSerializer
     pagination_class = FeedPagination
@@ -31,6 +35,9 @@ class FeedView(generics.ListAPIView):
 
 
 # DiscoverView (get all posts whether u follow them or not)
+@extend_schema_view(
+    get=extend_schema(summary='List the posts of everyone'),
+)
 class DiscoverView(generics.ListAPIView):
     serializer_class = PostSerializer
     pagination_class = FeedPagination
@@ -41,6 +48,14 @@ class DiscoverView(generics.ListAPIView):
 
 # --------------------------- POSTS -----------------------------------
 
+@extend_schema_view(
+    get=extend_schema(summary='List all the posts'),
+    post=extend_schema(
+        summary='Create a post , with an optional image and one of your pets',
+        request={'multipart/form-data': CreatePostSerializer},
+        responses={201: PostSerializer},
+    ),
+)
 class PostListCreateAPIView(generics.ListCreateAPIView):
     pagination_class = FeedPagination
     def get_serializer_class(self):
@@ -68,6 +83,12 @@ class PostListCreateAPIView(generics.ListCreateAPIView):
 
 
 # allows the currently logged in user to delete , edit his own post
+@extend_schema_view(
+    get=extend_schema(summary='Get a post'),
+    put=extend_schema(summary='Edit your post' , request={'multipart/form-data': PostSerializer}),
+    patch=extend_schema(summary='Edit some fields of your post' , request={'multipart/form-data': PostSerializer}),
+    delete=extend_schema(summary='Delete your post'),
+)
 class PostDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = PostSerializer
     def get_queryset(self):
@@ -81,6 +102,9 @@ class PostDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 # get the posts of a specific user based on his username
+@extend_schema_view(
+    get=extend_schema(summary='List the posts of a user'),
+)
 class UserPostsView(generics.ListAPIView):
     serializer_class = PostSerializer
     pagination_class = FeedPagination
@@ -91,6 +115,9 @@ class UserPostsView(generics.ListAPIView):
 
 
 # all the posts about a specific pet
+@extend_schema_view(
+    get=extend_schema(summary='List the posts about a pet'),
+)
 class PetPostsView(generics.ListAPIView):
     serializer_class = PostSerializer
     pagination_class = FeedPagination
@@ -103,6 +130,11 @@ class PetPostsView(generics.ListAPIView):
 
 # --------------------------- LIKES/COMMENTS -----------------------------------
 
+@extend_schema(
+    summary='Like or unlike a post',
+    request=None,
+    responses=inline_serializer('Liked' , {'liked': serializers.BooleanField() , 'likes_count': serializers.IntegerField()}),
+)
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 @transaction.atomic
@@ -128,6 +160,10 @@ def like_toggle(request , pk):
 
 # this view is responsible for creating comments
 # get the comments on a specific post
+@extend_schema_view(
+    get=extend_schema(summary='List the comments of a post with their replies'),
+    post=extend_schema(summary='Comment on a post , or reply to a comment with its id as the parent'),
+)
 class CommentListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = CommentSerializer
@@ -146,6 +182,12 @@ class CommentListCreateView(generics.ListCreateAPIView):
 
 
 # this view is responsible for viewing/editing/removing specific comments based on pk
+@extend_schema_view(
+    get=extend_schema(summary='Get a comment'),
+    put=extend_schema(summary='Edit your comment'),
+    patch=extend_schema(summary='Edit some fields of your comment'),
+    delete=extend_schema(summary='Delete your comment'),
+)
 class CommentDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Comment.objects.all()
     serializer_class = CommentSerializer

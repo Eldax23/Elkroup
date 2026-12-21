@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from .models import Post , Comment
 from apps.pets.models import Pet
@@ -38,17 +39,17 @@ class PostSerializer(WritePostMixin , serializers.ModelSerializer):
     # null if the post isn't about a pet
     pet = PostPetSerializer(read_only=True)
     # these are calculated in the query itself (check with_details in models.py)
-    likes_count = serializers.ReadOnlyField()
-    comments_count = serializers.ReadOnlyField()
+    likes_count = serializers.IntegerField(read_only=True)
+    comments_count = serializers.IntegerField(read_only=True)
 
     # determines if current user liked this post or not
-    is_liked = serializers.ReadOnlyField()
+    is_liked = serializers.BooleanField(read_only=True)
 
     # determine if the current user is the owner of the post or not
     is_owner = serializers.SerializerMethodField()
 
 
-    def get_is_owner(self , obj):
+    def get_is_owner(self , obj) -> bool:
         request = self.context.get('request')
         return request.user == obj.author
 
@@ -89,6 +90,8 @@ class CommentSerializer(serializers.ModelSerializer):
         # replies are only one level deep , so replying to a reply goes under the same top-level comment
         return parent.parent or parent
 
+    # the api docs can't guess that the replies are comments too
+    @extend_schema_field({'type': 'array' , 'items': {'$ref': '#/components/schemas/Comment'}})
     def get_replies(self , obj):
         # only get replies for top-level comments
         if obj.parent_id is None:

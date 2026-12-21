@@ -1,6 +1,9 @@
-from rest_framework import generics , status , permissions
+from drf_spectacular.utils import OpenApiParameter , extend_schema , extend_schema_view , inline_serializer
+from rest_framework import generics , serializers , status , permissions
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.serializers import TokenBlacklistSerializer
+from rest_framework_simplejwt.views import TokenObtainPairView , TokenRefreshView
 from rest_framework.response import Response
 from rest_framework.decorators import api_view , authentication_classes , permission_classes , throttle_classes
 from rest_framework.throttling import UserRateThrottle
@@ -12,7 +15,7 @@ from django.shortcuts import get_object_or_404
 from .models import User , Follow
 
 from .emails import send_verification_email
-from .serializers import VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
+from .serializers import DetailSerializer , RegisteredSerializer , VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
 
 
 
@@ -22,6 +25,9 @@ from .serializers import VerifyEmailSerializer , RegisterSerializer , UpdateProf
 
 
 # this serializer is only for registering users to the system
+@extend_schema_view(
+    post=extend_schema(summary='Create an account' , responses={201: RegisteredSerializer}),
+)
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
@@ -47,10 +53,25 @@ class RegisterView(generics.CreateAPIView):
         } , status=status.HTTP_201_CREATED)
 
 
+@extend_schema_view(
+    post=extend_schema(summary='Login and get the access and refresh tokens'),
+)
+class LoginView(TokenObtainPairView):
+    pass
+
+
+@extend_schema_view(
+    post=extend_schema(summary='Get a new access token with your refresh token'),
+)
+class RefreshTokenView(TokenRefreshView):
+    pass
+
+
 class ResendVerificationThrottle(UserRateThrottle):
     rate = '3/hour'
 
 
+@extend_schema(summary='Send a new verification link to your email , at most 3 times an hour' , request=None , responses=DetailSerializer)
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 @throttle_classes([ResendVerificationThrottle])
@@ -63,6 +84,11 @@ def resend_verification_email(request):
 
 
 # opened from the link in the email , so it doesn't need a token
+@extend_schema(
+    summary='Verify your email with the uid and token from the link',
+    request=VerifyEmailSerializer,
+    responses=inline_serializer('EmailVerified' , {'email_verified': serializers.BooleanField()}),
+)
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
@@ -75,6 +101,11 @@ def verify_email(request):
     return Response({'email_verified': True})
 
 
+@extend_schema(
+    summary='Logout by blocking your refresh token',
+    request=TokenBlacklistSerializer,
+    responses=inline_serializer('LoggedOut' , {'message': serializers.CharField()}),
+)
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 def logout_view(request):
@@ -110,6 +141,11 @@ class UpdateProfileView(generics.UpdateAPIView):
 # 2- just check his profile details 
 # it depends on the request type
 
+@extend_schema_view(
+    get=extend_schema(summary='Get your own profile'),
+    put=extend_schema(summary='Update your profile' , request={'multipart/form-data': UpdateProfileSerializer}),
+    patch=extend_schema(summary='Update some fields of your profile' , request={'multipart/form-data': UpdateProfileSerializer}),
+)
 class MyProfileView(generics.RetrieveUpdateAPIView):
     def get_serializer_class(self):
         # we check the request type
@@ -132,6 +168,12 @@ class MyProfileView(generics.RetrieveUpdateAPIView):
 
 
 # search for users by their username , ex: /users/?search=ali
+@extend_schema_view(
+    get=extend_schema(
+        summary='Search for users by username , the first 20 matches',
+        parameters=[OpenApiParameter('search' , str)],
+    ),
+)
 class UserSearchView(generics.ListAPIView):
     serializer_class = ProfileSerializer
 
@@ -145,6 +187,9 @@ class UserSearchView(generics.ListAPIView):
         return users.filter(username__icontains=search).order_by('username')[:20]
 
 
+@extend_schema_view(
+    get=extend_schema(summary='Get the profile of a user'),
+)
 class UserProfileView(generics.RetrieveAPIView):
     serializer_class = ProfileSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -155,6 +200,11 @@ class UserProfileView(generics.RetrieveAPIView):
 
 
 
+@extend_schema(
+    summary='Follow or unfollow a user',
+    request=None,
+    responses=inline_serializer('Following' , {'following': serializers.BooleanField()}),
+)
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 # this request is initiaited from the currently logged in user
@@ -187,6 +237,7 @@ def follow_toggle(request , username):
 
 
 # get list of followers of that user
+@extend_schema(summary='List the followers of a user' , responses=ProfileSerializer(many=True))
 @api_view(['GET'])
 @permission_classes([permissions.IsAuthenticated])
 def followers_list(request , username):
@@ -197,6 +248,7 @@ def followers_list(request , username):
     return Response(serializer.data)
 
 
+@extend_schema(summary='List who a user is following' , responses=ProfileSerializer(many=True))
 @api_view(['GET'])
 @permission_classes([permissions.IsAuthenticated])
 def following_list(request , username):
