@@ -23,6 +23,8 @@ from django.conf.urls.static import static
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('chat-test/', TemplateView.as_view(template_name='chat_tester.html'), name='chat-test'),
+    # opened from the link in the email , until the frontend has its own page
+    path('verify-email', TemplateView.as_view(template_name='verify_email.html'), name='verify-email-page'),
     path('api/' , include('apps.users.urls')),
     path('api/' , include('apps.posts.urls')),
     path('api/' , include('apps.chat.urls')),
