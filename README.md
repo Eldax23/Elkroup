@@ -11,6 +11,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | Backend | Django 4.2, Django REST Framework |
 | Real-time | Django Channels, Daphne (ASGI) |
 | Auth | JWT via `djangorestframework-simplejwt` |
+| API docs | Swagger via `drf-spectacular` |
 | Database | PostgreSQL |
 | Cache / pub-sub | Redis |
 | Chat UI (dev only) | Django template for testing live chat |
@@ -291,6 +292,14 @@ Open the page in two browser tabs, log in as different users, and chat in real t
 ---
 
 ## API Reference
+
+The easiest way to try the API is the Swagger page, it lists every endpoint and can send real requests:
+
+```
+http://127.0.0.1:8000/api/docs/
+```
+
+Login with `POST /api/auth/login/`, copy the `access` token, then press **Authorize** and paste it.
 
 Two access levels are used across all endpoints:
 
