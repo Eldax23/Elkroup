@@ -182,7 +182,7 @@ MEDIA_ROOT = os.getenv('MEDIA_ROOT' , BASE_DIR / 'media')
 
 # Emails
 # printed in the terminal by default , set EMAIL_BACKEND to django.core.mail.backends.smtp.EmailBackend to send them
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND' , 'django.core.mail.backends.console.EmailBackend')
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND' , 'config.emails.ReadableEmailBackend')
 EMAIL_HOST = os.getenv('EMAIL_HOST' , 'localhost')
 EMAIL_PORT = int(os.getenv('EMAIL_PORT' , '587'))
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER' , '')

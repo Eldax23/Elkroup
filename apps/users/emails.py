@@ -28,10 +28,6 @@ def send_verification_email(user):
     token = email_verification_token.make_token(user)
     link = f'{settings.FRONTEND_URL}/verify-email?uid={uid}&token={token}'
 
-    # emails printed in the terminal encode long lines , so the link can't be copied from there
-    if settings.DEBUG:
-        logger.info('verification link for user %s: %s' , user.pk , link)
-
     # the username isn't included , because anyone can register with the email of someone else
     # and a username like evil.com would be shown to him as a link
     def send():
