@@ -1,5 +1,6 @@
 from django.shortcuts import get_object_or_404
 
+from drf_spectacular.utils import extend_schema , extend_schema_view
 from rest_framework import generics , status , permissions
 from rest_framework.decorators import api_view , permission_classes
 from rest_framework.response import Response
@@ -11,6 +12,9 @@ from apps.users.models import User
 
 
 # list all available rooms
+@extend_schema_view(
+    get=extend_schema(summary='List your chats with their last message'),
+)
 class RoomListView(generics.ListAPIView):
     serializer_class = RoomSerializer
 
@@ -19,6 +23,9 @@ class RoomListView(generics.ListAPIView):
         return Room.for_user(self.request.user)
 
 
+@extend_schema_view(
+    get=extend_schema(summary='Get one of your chats'),
+)
 class RoomDetailView(generics.RetrieveAPIView):
     serializer_class = RoomSerializer
 
@@ -27,6 +34,9 @@ class RoomDetailView(generics.RetrieveAPIView):
         return Room.for_user(self.request.user)
     
 
+@extend_schema_view(
+    get=extend_schema(summary='List the messages of a chat , newest first'),
+)
 class MessageHistoryView(generics.ListAPIView):
     serializer_class = MessageSerializer
     # newest messages come first
@@ -39,6 +49,11 @@ class MessageHistoryView(generics.ListAPIView):
         return room.messages.select_related('sender').all()
     
 
+@extend_schema(
+    summary='Start a dm with a user , or get the one that already exists',
+    request=CreateDMSerializer,
+    responses={200: RoomSerializer , 201: RoomSerializer},
+)
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 def create_dm(request):
@@ -63,6 +78,7 @@ def create_dm(request):
     )
 
 
+@extend_schema(summary='Create a group chat' , request=CreateGroupSerializer , responses={201: RoomSerializer})
 @api_view(['POST'])
 @permission_classes([permissions.IsAuthenticated])
 def create_group(request):

@@ -75,10 +75,10 @@ class UserSerializer(serializers.ModelSerializer):
 
 # user info with the follow details , these are calculated in the query (check with_follow_info in models.py)
 class ProfileSerializer(UserSerializer):
-    followers_count = serializers.ReadOnlyField()
-    following_count = serializers.ReadOnlyField()
+    followers_count = serializers.IntegerField(read_only=True)
+    following_count = serializers.IntegerField(read_only=True)
     # determines if the current user follows this user or not
-    is_following = serializers.ReadOnlyField()
+    is_following = serializers.BooleanField(read_only=True)
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + ('followers_count' , 'following_count' , 'is_following')
@@ -91,4 +91,18 @@ class MyProfileSerializer(UserSerializer):
 
     class Meta(UserSerializer.Meta):
         fields = UserSerializer.Meta.fields + ('email' , 'followers_count' , 'following_count')
-        
+
+
+# the responses below are only described for the api docs
+class TokensSerializer(serializers.Serializer):
+    refresh = serializers.CharField()
+    access = serializers.CharField()
+
+
+class RegisteredSerializer(serializers.Serializer):
+    user = MyProfileSerializer()
+    tokens = TokensSerializer()
+
+
+class DetailSerializer(serializers.Serializer):
+    detail = serializers.CharField()

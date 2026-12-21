@@ -1,4 +1,5 @@
 import io
+import json
 import re
 import tempfile
 from datetime import datetime , timedelta
@@ -9,6 +10,7 @@ from PIL import Image
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
+from django.core.management import call_command
 from django.test import Client , TransactionTestCase , override_settings
 from django.utils.http import urlsafe_base64_encode
 from rest_framework.test import APIClient , APITestCase
@@ -274,3 +276,22 @@ class EmailVerificationTests(APITestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.client.post('/api/auth/register/' , self.data)
         self.assertNotIn('evil.com' , mail.outbox[0].body)
+
+
+class ApiDocsTests(APITestCase):
+    def test_docs_are_open_to_everyone(self):
+        for url in ('/api/docs/' , '/api/schema/'):
+            self.assertEqual(self.client.get(url).status_code , 200 , url)
+
+    # fails when a new endpoint can't be described automatically , or doesn't have a summary
+    def test_every_endpoint_is_documented(self):
+        with tempfile.NamedTemporaryFile() as file:
+            call_command('spectacular' , '--validate' , '--fail-on-warn' , '--format' , 'openapi-json' , '--file' , file.name)
+            paths = json.load(file)['paths']
+
+        missing = [
+            f'{method} {path}' for path , methods in paths.items()
+            for method , details in methods.items() if not details.get('summary')
+        ]
+        self.assertEqual(missing , [])
+        self.assertIn('/api/auth/login/' , paths)

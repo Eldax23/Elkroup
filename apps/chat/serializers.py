@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from .models import Message , Room
 from apps.users.serializers import UserSerializer
@@ -12,6 +13,8 @@ class RoomSerializer(serializers.ModelSerializer):
         model = Room
         fields = ('id' , 'name' , 'members' , 'is_dm' , 'created_at' , 'last_message')
 
+    # the api docs can't guess the type of a method
+    @extend_schema_field({'allOf': [{'$ref': '#/components/schemas/Message'}] , 'nullable': True})
     def get_last_message(self , obj):
         # fetched in the query itself (check for_user in models.py)
         message = obj.last_messages[0] if obj.last_messages else None

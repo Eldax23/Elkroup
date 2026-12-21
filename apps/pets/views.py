@@ -1,5 +1,6 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import extend_schema , extend_schema_view
 from rest_framework import generics , permissions , serializers
 
 from apps.users.models import User
@@ -9,6 +10,10 @@ from .serializers import CareSheetSerializer , PetPhotoSerializer , PetSerialize
 
 
 # list your own pets , or add a new one
+@extend_schema_view(
+    get=extend_schema(summary='List your own pets'),
+    post=extend_schema(summary='Add a pet'),
+)
 class MyPetsView(generics.ListCreateAPIView):
     serializer_class = PetSerializer
 
@@ -20,6 +25,9 @@ class MyPetsView(generics.ListCreateAPIView):
 
 
 # the pets of a specific user based on his username
+@extend_schema_view(
+    get=extend_schema(summary='List the pets of a user'),
+)
 class UserPetsView(generics.ListAPIView):
     serializer_class = PetSerializer
 
@@ -28,6 +36,12 @@ class UserPetsView(generics.ListAPIView):
         return Pet.objects.filter(owner=user).with_details().order_by('created_at' , 'id')
 
 
+@extend_schema_view(
+    get=extend_schema(summary='Get a pet with its photos and owner history'),
+    put=extend_schema(summary='Edit your pet'),
+    patch=extend_schema(summary='Edit some fields of your pet'),
+    delete=extend_schema(summary='Delete your pet and its photos'),
+)
 class PetDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Pet.objects.with_details()
     serializer_class = PetSerializer
@@ -39,6 +53,9 @@ class PetDetailView(generics.RetrieveUpdateDestroyAPIView):
         get_object_or_404(Pet.objects.select_for_update() , pk=instance.pk).delete()
 
 
+@extend_schema_view(
+    post=extend_schema(summary='Add a photo to your pet , at most 10' , request={'multipart/form-data': PetPhotoSerializer}),
+)
 class AddPetPhotoView(generics.CreateAPIView):
     serializer_class = PetPhotoSerializer
 
@@ -54,6 +71,9 @@ class AddPetPhotoView(generics.CreateAPIView):
         serializer.save(pet=pet)
 
 
+@extend_schema_view(
+    delete=extend_schema(summary='Delete a photo of your pet' , responses={204: None}),
+)
 class DeletePetPhotoView(generics.DestroyAPIView):
     def get_queryset(self):
         # only the photos of your own pets
@@ -61,6 +81,11 @@ class DeletePetPhotoView(generics.DestroyAPIView):
 
 
 # only the owner can see or change the care sheet
+@extend_schema_view(
+    get=extend_schema(summary='Get the private care sheet of your pet'),
+    put=extend_schema(summary='Edit the care sheet of your pet'),
+    patch=extend_schema(summary='Edit some fields of the care sheet'),
+)
 class CareSheetView(generics.RetrieveUpdateAPIView):
     serializer_class = CareSheetSerializer
 
