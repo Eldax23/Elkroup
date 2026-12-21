@@ -246,3 +246,12 @@ class EmailVerificationTests(APITestCase):
         for email in ('carol@example.com' , 'Carol@Example.com' , 'CAROL@EXAMPLE.COM'):
             res = self.client.post('/api/auth/login/' , {'email': email , 'password': self.data['password']})
             self.assertEqual(res.status_code , 200 , email)
+
+    def test_editing_the_profile_while_verifying(self):
+        # loaded before the email gets verified , and saved after it
+        user = self.register()
+        self.assertEqual(self.verify(self.link()).status_code , 200)
+        self.client.force_authenticate(user)
+        self.assertEqual(self.client.patch('/api/users/myprofile/' , {'bio': 'hello'}).status_code , 200)
+        user.refresh_from_db()
+        self.assertEqual((user.bio , user.email_verified) , ('hello' , True))
