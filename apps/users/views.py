@@ -2,7 +2,7 @@ from rest_framework import generics , status , permissions
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework.response import Response
-from rest_framework.decorators import api_view , permission_classes , throttle_classes
+from rest_framework.decorators import api_view , authentication_classes , permission_classes , throttle_classes
 from rest_framework.throttling import UserRateThrottle
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -25,7 +25,8 @@ from .serializers import VerifyEmailSerializer , RegisterSerializer , UpdateProf
 class RegisterView(generics.CreateAPIView):
     queryset = User.objects.all()
     serializer_class = RegisterSerializer
-    # a new user doesn't have a token yet
+    # a new user doesn't have a token yet , and an expired one is ignored
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
 
     def create(self, request, *args, **kwargs):
@@ -63,6 +64,7 @@ def resend_verification_email(request):
 
 # opened from the link in the email , so it doesn't need a token
 @api_view(['POST'])
+@authentication_classes([])
 @permission_classes([permissions.AllowAny])
 def verify_email(request):
     serializer = VerifyEmailSerializer(data=request.data)
