@@ -49,6 +49,12 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 - Owner history that stays with the pet
 - Private care sheet (food, medicine, vet and emergency contact), only visible to the owner
 
+### Sitters
+- Sitter profiles with the home, kids, other pets, experience, and which pets they can take
+- Only the governorate and the area are public, never the address
+- A verified email is needed to become a sitter
+- List the available sitters by governorate and species
+
 ### Real-time Chat
 - DMs between two users
 - Group chat for multiple users
@@ -72,7 +78,8 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 │   ├── users/       # auth, profiles, follow graph
 │   ├── posts/       # posts, likes, comments, feed
 │   ├── chat/        # rooms, messages, WS consumers, test template
-│   └── pets/        # pet profiles, photos, owner history, care sheets
+│   ├── pets/        # pet profiles, photos, owner history, care sheets
+│   └── sitters/     # sitter profiles and their list
 ├── manage.py
 └── requirements.txt
 ```
@@ -189,6 +196,23 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `emergency_name`, `emergency_phone` | varchar | optional |
 | `updated_at` | datetime | auto-set on update |
 
+### sitters\_sitterprofile
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `user_id` | FK → user | unique, one profile for each user |
+| `governorate` | varchar | one of the 27 governorates of Egypt |
+| `area` | varchar | optional |
+| `home_type` | varchar | `apartment`, `house` or `other` |
+| `has_outdoor_space`, `has_kids`, `has_smokers` | boolean | `null` if the sitter didn't say |
+| `other_animals` | varchar | animals at home that aren't added as pets, optional |
+| `experience_years` | integer | |
+| `experience` | text | optional |
+| `accepts` | varchar[] | the species the sitter can take |
+| `max_pets` | integer | at the same time |
+| `available` | boolean | `false` hides the sitter from the list |
+| `created_at`, `updated_at` | datetime | |
+
 ---
 
 ## Getting Started
@@ -271,10 +295,10 @@ Emails are printed in the terminal (or in `docker compose logs backend`) instead
 ### Running the Tests
 
 ```bash
-python manage.py test apps.users apps.posts apps.chat apps.pets
+python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters
 
 # or inside Docker
-docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets
+docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters
 ```
 
 ---
@@ -369,6 +393,19 @@ Two access levels are used across all endpoints:
 | `DELETE` | `/api/pets/:id/photos/:photo_id/` | `PRIVATE` | Delete a photo of your pet |
 | `GET` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Get the care sheet of your pet |
 | `PATCH` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Edit the care sheet of your pet |
+
+---
+
+### Sitters
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/sitters/?governorate=&species=` | `PRIVATE` | List the available sitters, both filters are optional |
+| `GET` | `/api/sitters/me/` | `PRIVATE` | Get your own sitter profile |
+| `PUT` | `/api/sitters/me/` | `PRIVATE` | Become a sitter or update your profile — `governorate`, `home_type` and `accepts` are required |
+| `PATCH` | `/api/sitters/me/` | `PRIVATE` | Edit some fields of your sitter profile |
+| `DELETE` | `/api/sitters/me/` | `PRIVATE` | Stop being a sitter |
+| `GET` | `/api/users/:username/sitter/` | `PRIVATE` | Get the sitter profile of a user |
 
 ---
 
