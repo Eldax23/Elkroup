@@ -3,6 +3,7 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema , extend_schema_view
 from rest_framework import generics , status
 from rest_framework.exceptions import PermissionDenied
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 
 from apps.users.models import User
@@ -45,6 +46,8 @@ class SitterListView(generics.ListAPIView):
 )
 class MySitterProfileView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = SitterProfileSerializer
+    # a form can't tell the difference between false and a field that wasn't sent , so it would hide the sitter
+    parser_classes = [JSONParser]
 
     def get_object(self):
         return get_object_or_404(SitterProfile.objects.with_details() , user=self.request.user)

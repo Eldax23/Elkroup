@@ -33,7 +33,7 @@ class SitterTests(APITestCase):
 
     def test_create_and_edit(self):
         self.assertEqual(self.client.get('/api/sitters/me/').status_code , 404)
-        self.assertEqual(self.client.patch('/api/sitters/me/' , {'max_pets': 2}).status_code , 404)
+        self.assertEqual(self.client.patch('/api/sitters/me/' , {'max_pets': 2} , format='json').status_code , 404)
 
         Pet.objects.create(owner=self.alice , name='Mishmish' , species='cat')
         res = self.save(accepts=['dog' , 'cat' , 'dog'] , has_kids=False)
@@ -45,7 +45,7 @@ class SitterTests(APITestCase):
         self.assertNotIn('email' , res.data['user'])
 
         self.assertEqual(self.save(governorate='giza').status_code , 200)
-        self.assertEqual(self.client.patch('/api/sitters/me/' , {'max_pets': 3}).data['max_pets'] , 3)
+        self.assertEqual(self.client.patch('/api/sitters/me/' , {'max_pets': 3} , format='json').data['max_pets'] , 3)
         self.assertEqual(self.client.get('/api/sitters/me/').data['governorate'] , 'giza')
         self.assertEqual(SitterProfile.objects.count() , 1)
 
@@ -61,7 +61,12 @@ class SitterTests(APITestCase):
         for data in ({'accepts': []} , {'accepts': ['dragon']} , {'accepts': 'cat'} , {'governorate': 'paris'} , {'home_type': 'tent'}
                      , {'max_pets': 0} , {'max_pets': 21} , {'experience_years': -1} , {'experience_years': 81}):
             self.assertEqual(self.save(**data).status_code , 400 , data)
-        self.assertEqual(self.client.put('/api/sitters/me/' , {}).status_code , 400)
+        self.assertEqual(self.client.put('/api/sitters/me/' , {} , format='json').status_code , 400)
+
+    # a form without the available field would save it as false
+    def test_only_json_is_accepted(self):
+        self.assertEqual(self.client.put('/api/sitters/me/' , DATA , format='multipart').status_code , 415)
+        self.assertTrue(self.save().data['available'])
 
     def test_cannot_create_a_profile_for_someone_else(self):
         bob = create_user('bob')
