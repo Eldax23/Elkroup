@@ -67,6 +67,8 @@ SPECTACULAR_SETTINGS = {
     'SERVE_INCLUDE_SCHEMA': False,
     # what is sent and what is returned are different (uploading a file returns its url)
     'COMPONENT_SPLIT_REQUEST': True,
+    # the species are used in more than one field , so they need a fixed name
+    'ENUM_NAME_OVERRIDES': {'SpeciesEnum': 'apps.pets.models.Pet.Species'},
     # stay logged in after refreshing the page
     'SWAGGER_UI_SETTINGS': {'persistAuthorization': True},
     # a fixed version , so the page doesn't load new code that nobody checked
