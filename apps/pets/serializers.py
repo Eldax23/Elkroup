@@ -16,7 +16,7 @@ class PetPhotoSerializer(serializers.ModelSerializer):
 
 class PetOwnershipSerializer(serializers.ModelSerializer):
     # null if the previous owner deleted his account
-    owner = UserSerializer(read_only=True)
+    owner = UserSerializer(read_only=True , allow_null=True)
 
     class Meta:
         model = PetOwnership

@@ -37,7 +37,7 @@ class PostSerializer(WritePostMixin , serializers.ModelSerializer):
     # we already have author_id but we need author object 
     author = UserSerializer(read_only=True)
     # null if the post isn't about a pet
-    pet = PostPetSerializer(read_only=True)
+    pet = PostPetSerializer(read_only=True , allow_null=True)
     # these are calculated in the query itself (check with_details in models.py)
     likes_count = serializers.IntegerField(read_only=True)
     comments_count = serializers.IntegerField(read_only=True)
