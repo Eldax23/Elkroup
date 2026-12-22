@@ -1,5 +1,6 @@
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import extend_schema , extend_schema_view
 from rest_framework import generics , status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -11,6 +12,9 @@ from .serializers import SitterFilterSerializer , SitterProfileSerializer
 
 
 # list the available sitters , ex: /sitters/?governorate=cairo&species=cat
+@extend_schema_view(
+    get=extend_schema(summary='List the available sitters , newest first' , parameters=[SitterFilterSerializer]),
+)
 class SitterListView(generics.ListAPIView):
     serializer_class = SitterProfileSerializer
     pagination_class = SitterPagination
@@ -30,6 +34,15 @@ class SitterListView(generics.ListAPIView):
 
 
 # create , see , edit or delete your own sitter profile
+@extend_schema_view(
+    get=extend_schema(summary='Get your own sitter profile'),
+    put=extend_schema(
+        summary='Become a sitter , or update your sitter profile',
+        responses={200: SitterProfileSerializer , 201: SitterProfileSerializer},
+    ),
+    patch=extend_schema(summary='Edit some fields of your sitter profile'),
+    delete=extend_schema(summary='Stop being a sitter'),
+)
 class MySitterProfileView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = SitterProfileSerializer
 
@@ -52,6 +65,9 @@ class MySitterProfileView(generics.RetrieveUpdateDestroyAPIView):
 
 
 # the sitter profile of a specific user , even if he isn't available now
+@extend_schema_view(
+    get=extend_schema(summary='Get the sitter profile of a user'),
+)
 class UserSitterProfileView(generics.RetrieveAPIView):
     serializer_class = SitterProfileSerializer
 
