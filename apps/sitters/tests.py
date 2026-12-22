@@ -116,6 +116,7 @@ class SitterTests(APITestCase):
         # still visible from his profile
         self.assertFalse(self.client.get('/api/users/away/sitter/').data['available'])
         self.assertEqual(self.client.get('/api/users/ghost/sitter/').status_code , 404)
+        self.assertEqual(self.client.get('/api/users/banned/sitter/').status_code , 404)
 
     def test_sitters_are_fetched_without_extra_queries(self):
         for i in range(5):
