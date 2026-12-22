@@ -126,4 +126,6 @@ jobs:
         with:
           python-version: '3.14'
       - run: pip install pip-audit
-      - run: pip-audit -r requirements.txt
+      # CVE-2026-137940 is a crash in Pillow's ImageMath , which isn't used here , and it doesn't have a fix yet
+      # remove it when a fixed Pillow version is released
+      - run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
