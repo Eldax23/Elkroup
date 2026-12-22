@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.test import TransactionTestCase
 from rest_framework.test import APIClient , APITestCase
 
@@ -67,6 +69,25 @@ class SitterTests(APITestCase):
     def test_only_json_is_accepted(self):
         self.assertEqual(self.client.put('/api/sitters/me/' , DATA , format='multipart').status_code , 415)
         self.assertTrue(self.save().data['available'])
+
+    # another request finishes while this one is waiting for the lock
+    def test_editing_does_not_undo_another_request(self):
+        self.save()
+        profiles = SitterProfile.objects.filter(user=self.alice)
+
+        with mock.patch.object(User , 'lock' , side_effect=lambda user: profiles.update(available=False)):
+            res = self.client.patch('/api/sitters/me/' , {'area': 'Maadi'} , format='json')
+        self.assertEqual((res.data['area'] , res.data['available']) , ('Maadi' , False))
+
+        with mock.patch.object(User , 'lock' , side_effect=lambda user: profiles.delete()):
+            res = self.client.patch('/api/sitters/me/' , {'area': 'Dokki'} , format='json')
+        self.assertEqual(res.status_code , 404)
+
+    def test_deleting_waits_for_other_requests(self):
+        self.save()
+        with mock.patch.object(User , 'lock') as lock:
+            self.assertEqual(self.client.delete('/api/sitters/me/').status_code , 204)
+        lock.assert_called_once_with(self.alice)
 
     def test_cannot_create_a_profile_for_someone_else(self):
         bob = create_user('bob')

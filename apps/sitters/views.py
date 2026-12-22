@@ -66,6 +66,17 @@ class MySitterProfileView(generics.RetrieveUpdateDestroyAPIView):
         serializer.save(user=request.user)
         return Response(serializer.data , status=status.HTTP_200_OK if profile else status.HTTP_201_CREATED)
 
+    # the profile is read after the lock , so an old copy of it can't undo another edit or bring back a deleted profile
+    @transaction.atomic
+    def patch(self , request , *args , **kwargs):
+        User.lock(request.user)
+        return super().patch(request , *args , **kwargs)
+
+    @transaction.atomic
+    def delete(self , request , *args , **kwargs):
+        User.lock(request.user)
+        return super().delete(request , *args , **kwargs)
+
 
 # the sitter profile of a specific user , even if he isn't available now
 @extend_schema_view(
