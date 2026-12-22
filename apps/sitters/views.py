@@ -86,4 +86,6 @@ class UserSitterProfileView(generics.RetrieveAPIView):
     serializer_class = SitterProfileSerializer
 
     def get_object(self):
-        return get_object_or_404(SitterProfile.objects.with_details() , user__username=self.kwargs['username'])
+        # a banned user can't be a sitter
+        sitters = SitterProfile.objects.filter(user__is_active=True).with_details()
+        return get_object_or_404(sitters , user__username=self.kwargs['username'])
