@@ -7,4 +7,5 @@ urlpatterns = [
     path('sitting-requests/<int:pk>/accept/' , views.AcceptSittingRequestView.as_view() , name='accept-sitting-request'),
     path('sitting-requests/<int:pk>/decline/' , views.DeclineSittingRequestView.as_view() , name='decline-sitting-request'),
     path('sitting-requests/<int:pk>/cancel/' , views.CancelSittingRequestView.as_view() , name='cancel-sitting-request'),
+    path('sitting-requests/<int:pk>/end/' , views.EndSittingRequestView.as_view() , name='end-sitting-request'),
 ]
