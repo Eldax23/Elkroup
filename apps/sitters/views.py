@@ -12,7 +12,7 @@ from .pagination import SitterPagination
 from .serializers import SitterFilterSerializer , SitterProfileSerializer
 
 
-# list the available sitters , ex: /sitters/?governorate=cairo&species=cat
+# list the available sitters , ex: /sitters/?governorate=cairo&species=cat&max_price=200
 @extend_schema_view(
     get=extend_schema(summary='List the available sitters , newest first' , parameters=[SitterFilterSerializer]),
 )
@@ -30,6 +30,8 @@ class SitterListView(generics.ListAPIView):
             sitters = sitters.filter(governorate=filters.validated_data['governorate'])
         if 'species' in filters.validated_data:
             sitters = sitters.filter(accepts__contains=[filters.validated_data['species']])
+        if 'max_price' in filters.validated_data:
+            sitters = sitters.filter(nightly_price__lte=filters.validated_data['max_price'])
 
         return sitters
 

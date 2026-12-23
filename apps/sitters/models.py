@@ -43,7 +43,11 @@ class SitterQuerySet(models.QuerySet):
 
     # the sitters that can be found by other users
     def listed(self):
-        return self.filter(available=True , user__is_active=True , user__email_verified=True)
+        return self.filter(available=True , nightly_price__isnull=False , user__is_active=True , user__email_verified=True)
+
+
+# in egyptian pounds , anything higher is probably a typo
+MAX_NIGHTLY_PRICE = 100_000
 
 
 # what an owner needs to know before leaving his pet with somebody
@@ -72,6 +76,10 @@ class SitterProfile(models.Model):
     # the kinds of pets he can take care of , and how many of them at the same time
     accepts = ArrayField(models.CharField(max_length=10 , choices=Pet.Species.choices))
     max_pets = models.PositiveSmallIntegerField(default=1 , validators=[MinValueValidator(1) , MaxValueValidator(20)])
+
+    # the price of one night for each pet , in egyptian pounds
+    # only null for the profiles created before the prices were added , they aren't listed until they set one
+    nightly_price = models.PositiveIntegerField(null=True , validators=[MinValueValidator(1) , MaxValueValidator(MAX_NIGHTLY_PRICE)])
 
     # turned off when the sitter doesn't want new requests
     available = models.BooleanField(default=True)

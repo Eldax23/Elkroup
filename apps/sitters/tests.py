@@ -8,7 +8,7 @@ from apps.users.models import User
 from config.testing import run_together
 from .models import SitterProfile
 
-DATA = {'governorate': 'cairo' , 'home_type': 'apartment' , 'accepts': ['cat']}
+DATA = {'governorate': 'cairo' , 'home_type': 'apartment' , 'accepts': ['cat'] , 'nightly_price': 150}
 
 
 def create_user(name , **kwargs):
@@ -61,7 +61,8 @@ class SitterTests(APITestCase):
 
     def test_invalid_data(self):
         for data in ({'accepts': []} , {'accepts': ['dragon']} , {'accepts': 'cat'} , {'governorate': 'paris'} , {'home_type': 'tent'}
-                     , {'max_pets': 0} , {'max_pets': 21} , {'experience_years': -1} , {'experience_years': 81}):
+                     , {'max_pets': 0} , {'max_pets': 21} , {'experience_years': -1} , {'experience_years': 81}
+                     , {'nightly_price': 0} , {'nightly_price': 100_001} , {'nightly_price': None} , {'nightly_price': 'free'}):
             self.assertEqual(self.save(**data).status_code , 400 , data)
         self.assertEqual(self.client.put('/api/sitters/me/' , {} , format='json').status_code , 400)
 
@@ -117,6 +118,37 @@ class SitterTests(APITestCase):
         self.assertFalse(self.client.get('/api/users/away/sitter/').data['available'])
         self.assertEqual(self.client.get('/api/users/ghost/sitter/').status_code , 404)
         self.assertEqual(self.client.get('/api/users/banned/sitter/').status_code , 404)
+
+    def test_max_price(self):
+        create_sitter('cheap' , nightly_price=100)
+        create_sitter('expensive' , nightly_price=300)
+
+        def names(price):
+            res = self.client.get(f'/api/sitters/?max_price={price}')
+            return [(sitter['user']['username'] , sitter['nightly_price']) for sitter in res.data['results']]
+
+        self.assertEqual(names(99) , [])
+        self.assertEqual(names(100) , [('cheap' , 100)])
+        self.assertEqual(names(300) , [('expensive' , 300) , ('cheap' , 100)])
+        for price in ('0' , '-5' , 'abc' , '99999999999'):
+            self.assertEqual(self.client.get(f'/api/sitters/?max_price={price}').status_code , 400 , price)
+
+    def test_price_is_required(self):
+        data = {key: value for key , value in DATA.items() if key != 'nightly_price'}
+        self.assertEqual(self.client.put('/api/sitters/me/' , data , format='json').status_code , 400)
+
+    # the profiles created before the prices were added
+    def test_sitters_without_a_price_are_hidden_until_they_set_one(self):
+        SitterProfile.objects.create(user=self.alice , **{**DATA , 'nightly_price': None})
+        self.client.force_authenticate(create_user('bob'))
+        self.assertEqual(self.client.get('/api/sitters/').data['results'] , [])
+        self.assertIsNone(self.client.get('/api/users/alice/sitter/').data['nightly_price'])
+
+        self.client.force_authenticate(self.alice)
+        res = self.client.patch('/api/sitters/me/' , {'nightly_price': 200} , format='json')
+        self.assertEqual(res.data['nightly_price'] , 200)
+        self.client.force_authenticate(User.objects.get(username='bob'))
+        self.assertEqual(len(self.client.get('/api/sitters/').data['results']) , 1)
 
     def test_sitters_are_fetched_without_extra_queries(self):
         for i in range(5):
