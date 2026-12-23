@@ -1,6 +1,8 @@
 # ✦ Elkroup
 
-A backend API for a social media platform built with Django. Real-time chat, a follow-based feed, likes, comments — built to be consumed by any frontend client.
+A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
+
+Pet profiles, private care sheets, sitter profiles and real-time chat work today, along with a social feed for pets. Sitting requests, payments, reviews and adoption are next.
 
 ---
 
@@ -53,7 +55,8 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 - Sitter profiles with the home, kids, other pets, experience, and which pets they can take
 - Only the governorate and the area are public, never the address
 - A verified email is needed to become a sitter
-- List the available sitters by governorate and species
+- Each sitter sets a price per night for each pet, in Egyptian pounds
+- List the available sitters by governorate, species and maximum price
 
 ### Real-time Chat
 - DMs between two users
@@ -210,6 +213,7 @@ A backend API for a social media platform built with Django. Real-time chat, a f
 | `experience` | text | optional |
 | `accepts` | varchar[] | the species the sitter can take |
 | `max_pets` | integer | at the same time |
+| `nightly_price` | integer | for each pet, in EGP — `null` only for old profiles, which aren't listed until they set one |
 | `available` | boolean | `false` hides the sitter from the list |
 | `created_at`, `updated_at` | datetime | |
 
@@ -400,9 +404,9 @@ Two access levels are used across all endpoints:
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/sitters/?governorate=&species=` | `PRIVATE` | List the available sitters, both filters are optional |
+| `GET` | `/api/sitters/?governorate=&species=&max_price=` | `PRIVATE` | List the available sitters, all filters are optional |
 | `GET` | `/api/sitters/me/` | `PRIVATE` | Get your own sitter profile |
-| `PUT` | `/api/sitters/me/` | `PRIVATE` | Become a sitter or update your profile — `governorate`, `home_type` and `accepts` are required |
+| `PUT` | `/api/sitters/me/` | `PRIVATE` | Become a sitter or update your profile — `governorate`, `home_type`, `accepts` and `nightly_price` are required |
 | `PATCH` | `/api/sitters/me/` | `PRIVATE` | Edit some fields of your sitter profile |
 | `DELETE` | `/api/sitters/me/` | `PRIVATE` | Stop being a sitter |
 | `GET` | `/api/users/:username/sitter/` | `PRIVATE` | Get the sitter profile of a user |
