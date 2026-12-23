@@ -3,6 +3,7 @@ from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import extend_schema , extend_schema_view
 from rest_framework import generics , permissions , serializers
 
+from apps.stays.models import SittingRequest
 from apps.users.models import User
 from .models import CareSheet , Pet , PetPhoto
 from .permissions import IsOwnerOrReadOnly
@@ -50,7 +51,10 @@ class PetDetailView(generics.RetrieveUpdateDestroyAPIView):
     @transaction.atomic
     def perform_destroy(self , instance):
         # wait for the photos that are being uploaded , so they get deleted too
-        get_object_or_404(Pet.objects.select_for_update() , pk=instance.pk).delete()
+        pet = get_object_or_404(Pet.objects.select_for_update() , pk=instance.pk)
+        if SittingRequest.objects.filter(pets=pet).active().exists():
+            raise serializers.ValidationError({'detail': 'this pet has a sitting request , cancel it first'})
+        pet.delete()
 
 
 @extend_schema_view(
@@ -80,9 +84,9 @@ class DeletePetPhotoView(generics.DestroyAPIView):
         return PetPhoto.objects.filter(pet=self.kwargs['pet_id'] , pet__owner=self.request.user)
 
 
-# only the owner can see or change the care sheet
+# only the owner can change the care sheet , and a sitter can see it after accepting to take the pet
 @extend_schema_view(
-    get=extend_schema(summary='Get the private care sheet of your pet'),
+    get=extend_schema(summary='Get the private care sheet of your pet , or of a pet you accepted to sit'),
     put=extend_schema(summary='Edit the care sheet of your pet'),
     patch=extend_schema(summary='Edit some fields of the care sheet'),
 )
@@ -92,7 +96,9 @@ class CareSheetView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         pet = get_object_or_404(Pet , pk=self.kwargs['pk'])
         if pet.owner_id != self.request.user.pk:
-            self.permission_denied(self.request)
+            reading = self.request.method in permissions.SAFE_METHODS
+            if not (reading and SittingRequest.can_see_care_sheet(self.request.user , pet)):
+                self.permission_denied(self.request)
 
         # it starts empty until the owner fills it
         sheet , _ = CareSheet.objects.get_or_create(pet=pet)
