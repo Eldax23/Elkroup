@@ -58,6 +58,8 @@ class SittingRequest(models.Model):
         ACCEPTED = 'accepted'
         DECLINED = 'declined'
         CANCELLED = 'cancelled'
+        # the owner took his pets home before the last day
+        ENDED = 'ended'
         # never saved , it's a pending request that wasn't answered before its start date passed
         EXPIRED = 'expired'
 
@@ -82,6 +84,8 @@ class SittingRequest(models.Model):
     status = models.CharField(max_length=10 , choices=Status.choices , default=Status.PENDING)
     # who cancelled it , null if it wasn't cancelled
     cancelled_by = models.CharField(max_length=10 , choices=Side.choices , null=True , blank=True)
+    # the day the stay was ended early , the original dates and price stay the same
+    ended_on = models.DateField(null=True , blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

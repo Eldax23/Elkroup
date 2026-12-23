@@ -59,7 +59,7 @@ class SendRequestTests(SittingRequestTestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(URL).status_code , 401)
         self.assertEqual(self.send().status_code , 401)
-        for action in ('accept' , 'decline' , 'cancel'):
+        for action in ('accept' , 'decline' , 'cancel' , 'end'):
             self.assertEqual(self.client.post(f'{URL}1/{action}/').status_code , 401)
 
     def test_send(self):
@@ -137,7 +137,7 @@ class ReadRequestTests(SittingRequestTestCase):
             self.client.force_authenticate(user)
             self.assertEqual(self.client.get(f'{URL}{sitting_request.pk}/').status_code , status)
         self.assertEqual(self.client.get(URL).data['results'] , [])
-        for action in ('accept' , 'decline' , 'cancel'):
+        for action in ('accept' , 'decline' , 'cancel' , 'end'):
             self.assertEqual(self.act(bob , sitting_request , action).status_code , 404)
 
     def test_filters(self):
@@ -224,6 +224,34 @@ class AnswerRequestTests(SittingRequestTestCase):
 
         started = create_request(self.alice , self.sara , [self.cat] , -1 , 2 , status='accepted')
         self.assertEqual(self.act(self.alice , started , 'cancel').status_code , 400)
+
+    def test_end_early(self):
+        omar = create_sitter('omar')
+        CareSheet.objects.create(pet=self.cat)
+        stay = create_request(self.alice , self.sara , [self.cat] , -1 , 58 , status='accepted')
+        later = create_request(self.alice , omar , [self.cat] , 0 , 5)
+        care_sheet = f'/api/pets/{self.cat.pk}/care-sheet/'
+        self.assertEqual(self.act(omar , later , 'accept').status_code , 400)
+        self.assertEqual(self.act(self.sara , stay , 'end').status_code , 403)
+        self.assertEqual(self.client.get(care_sheet).status_code , 200)
+
+        res = self.act(self.alice , stay , 'end')
+        self.assertEqual((res.status_code , res.data['status'] , res.data['ended_on']) , (200 , 'ended' , str(today())))
+        self.assertEqual((res.data['end_date'] , res.data['total_price']) , (str(day(58)) , 200))
+        self.assertEqual(self.act(self.alice , stay , 'end').status_code , 400)
+
+        # the care sheet is private again , and the nights are free for the pet and the sitter
+        self.client.force_authenticate(self.sara)
+        self.assertEqual(self.client.get(care_sheet).status_code , 403)
+        self.assertEqual(SittingRequest.busiest_night(self.sara , day(0) , day(58)) , 0)
+        self.assertEqual(self.act(omar , later , 'accept').status_code , 200)
+
+    def test_only_a_running_stay_can_be_ended(self):
+        for status , start , end , code in (('accepted' , 1 , 3 , 400) , ('accepted' , 0 , 3 , 400) , ('accepted' , -3 , -1 , 400)
+                                            , ('pending' , -1 , 3 , 400) , ('declined' , -1 , 3 , 400) , ('cancelled' , -1 , 3 , 400)
+                                            , ('accepted' , -3 , 0 , 200) , ('accepted' , -1 , 3 , 200)):
+            stay = create_request(self.alice , self.sara , [self.cat] , start , end , status=status)
+            self.assertEqual(self.act(self.alice , stay , 'end').status_code , code , (status , start , end))
 
 
 class PetAccessTests(SittingRequestTestCase):

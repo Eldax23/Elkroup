@@ -20,7 +20,7 @@ class SittingRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = SittingRequest
         fields = ('id' , 'owner' , 'sitter' , 'pets' , 'start_date' , 'end_date' , 'nights' , 'message'
-                  , 'nightly_price' , 'total_price' , 'status' , 'cancelled_by' , 'created_at' , 'updated_at')
+                  , 'nightly_price' , 'total_price' , 'status' , 'cancelled_by' , 'ended_on' , 'created_at' , 'updated_at')
         read_only_fields = fields
 
     @extend_schema_field(serializers.ChoiceField(choices=SittingRequest.Status.choices))

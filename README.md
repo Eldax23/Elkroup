@@ -63,7 +63,7 @@ Pet profiles, private care sheets, sitter profiles, sitting requests and real-ti
 - The price is saved with the request, so it doesn't change if the sitter edits it later
 - Sitters accept or decline, and requests expire if nobody answers before the start date passes
 - A sitter can't go over their limit on any night, and a pet can't be booked twice, even with simultaneous requests
-- Either side can cancel an accepted request until the end of its start date
+- Either side can cancel an accepted request until the end of its start date, and the owner can end a stay early after that
 
 ### Real-time Chat
 - DMs between two users
@@ -235,8 +235,9 @@ Pet profiles, private care sheets, sitter profiles, sitting requests and real-ti
 | `message` | text | optional |
 | `nightly_price` | integer | the sitter's price when the request was sent, in EGP |
 | `total_price` | integer | nightly price × nights × pets |
-| `status` | varchar | `pending`, `accepted`, `declined` or `cancelled` (the API shows old pending ones as `expired`) |
+| `status` | varchar | `pending`, `accepted`, `declined`, `cancelled` or `ended` (the API shows old pending ones as `expired`) |
 | `cancelled_by` | varchar | `owner` or `sitter`, `null` if it wasn't cancelled |
+| `ended_on` | date | the day the owner ended the stay early, otherwise `null` |
 | `created_at`, `updated_at` | datetime | |
 
 The pets of each request are in `stays_sittingrequest_pets`.
@@ -447,6 +448,7 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/sitting-requests/:id/accept/` | `PRIVATE` | Accept a request you received |
 | `POST` | `/api/sitting-requests/:id/decline/` | `PRIVATE` | Decline a request you received |
 | `POST` | `/api/sitting-requests/:id/cancel/` | `PRIVATE` | Cancel a request you sent, or one you accepted |
+| `POST` | `/api/sitting-requests/:id/end/` | `PRIVATE` | End a stay early after your pets are back home, only for the owner |
 
 ---
 

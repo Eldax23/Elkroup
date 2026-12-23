@@ -136,3 +136,24 @@ class CancelSittingRequestView(SittingRequestActionView):
 
         sitting_request.status = Status.CANCELLED
         sitting_request.cancelled_by = Side.OWNER if is_owner else Side.SITTER
+
+
+# cancelling only works until the start date , after that the owner can end the stay
+# it frees the remaining nights , and the sitter can't see the care sheet anymore
+@extend_schema_view(
+    post=extend_schema(summary='End a stay early , after your pets are back home' , request=None
+                       , responses=SittingRequestSerializer),
+)
+class EndSittingRequestView(SittingRequestActionView):
+    def change(self , sitting_request):
+        if sitting_request.owner_id != self.request.user.pk:
+            raise PermissionDenied('only the owner can end the stay')
+        if sitting_request.status != Status.ACCEPTED:
+            raise ValidationError({'detail': f"the request is {sitting_request.current_status} , only accepted ones can be ended"})
+        if sitting_request.start_date >= today():
+            raise ValidationError({'detail': 'cancel the request instead of ending it'})
+        if sitting_request.end_date < today():
+            raise ValidationError({'detail': 'the stay is already over'})
+
+        sitting_request.status = Status.ENDED
+        sitting_request.ended_on = today()
