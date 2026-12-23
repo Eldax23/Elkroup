@@ -2,7 +2,7 @@
 
 A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
 
-Pet profiles, private care sheets, sitter profiles and real-time chat work today, along with a social feed for pets. Sitting requests, payments, reviews and adoption are next.
+Pet profiles, private care sheets, sitter profiles, sitting requests and real-time chat work today, along with a social feed for pets. Payments, reviews and adoption are next.
 
 ---
 
@@ -49,7 +49,7 @@ Pet profiles, private care sheets, sitter profiles and real-time chat work today
 - Up to 10 photos for each pet
 - Posts about each pet in one place
 - Owner history that stays with the pet
-- Private care sheet (food, medicine, vet and emergency contact), only visible to the owner
+- Private care sheet (food, medicine, vet and emergency contact), only visible to the owner and to a sitter who accepted to take the pet, until the stay ends
 
 ### Sitters
 - Sitter profiles with the home, kids, other pets, experience, and which pets they can take
@@ -57,6 +57,13 @@ Pet profiles, private care sheets, sitter profiles and real-time chat work today
 - A verified email is needed to become a sitter
 - Each sitter sets a price per night for each pet, in Egyptian pounds
 - List the available sitters by governorate, species and maximum price
+
+### Sitting Requests
+- Ask a sitter to take one or more of your pets for some nights
+- The price is saved with the request, so it doesn't change if the sitter edits it later
+- Sitters accept or decline, and requests expire if nobody answers before the start date passes
+- A sitter can't go over their limit on any night, and a pet can't be booked twice, even with simultaneous requests
+- Either side can cancel an accepted request until the end of its start date
 
 ### Real-time Chat
 - DMs between two users
@@ -82,7 +89,8 @@ Pet profiles, private care sheets, sitter profiles and real-time chat work today
 │   ├── posts/       # posts, likes, comments, feed
 │   ├── chat/        # rooms, messages, WS consumers, test template
 │   ├── pets/        # pet profiles, photos, owner history, care sheets
-│   └── sitters/     # sitter profiles and their list
+│   ├── sitters/     # sitter profiles and their list
+│   └── stays/       # sitting requests
 ├── manage.py
 └── requirements.txt
 ```
@@ -217,6 +225,22 @@ Pet profiles, private care sheets, sitter profiles and real-time chat work today
 | `available` | boolean | `false` hides the sitter from the list |
 | `created_at`, `updated_at` | datetime | |
 
+### stays\_sittingrequest
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `owner_id` | FK → user | |
+| `sitter_id` | FK → user | |
+| `start_date`, `end_date` | date | the pets arrive on the first and go home on the last |
+| `message` | text | optional |
+| `nightly_price` | integer | the sitter's price when the request was sent, in EGP |
+| `total_price` | integer | nightly price × nights × pets |
+| `status` | varchar | `pending`, `accepted`, `declined` or `cancelled` (the API shows old pending ones as `expired`) |
+| `cancelled_by` | varchar | `owner` or `sitter`, `null` if it wasn't cancelled |
+| `created_at`, `updated_at` | datetime | |
+
+The pets of each request are in `stays_sittingrequest_pets`.
+
 ---
 
 ## Getting Started
@@ -299,10 +323,10 @@ Emails are printed in the terminal (or in `docker compose logs backend`) instead
 ### Running the Tests
 
 ```bash
-python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters
+python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays
 
 # or inside Docker
-docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters
+docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays
 ```
 
 ---
@@ -390,12 +414,12 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/pets/` | `PRIVATE` | Add a pet — `name` and `species` are required |
 | `GET` | `/api/pets/:id/` | `PRIVATE` | Get a pet with its photos and owner history |
 | `PATCH` | `/api/pets/:id/` | `PRIVATE` | Edit your pet |
-| `DELETE` | `/api/pets/:id/` | `PRIVATE` | Delete your pet and its photos |
+| `DELETE` | `/api/pets/:id/` | `PRIVATE` | Delete your pet and its photos — not while it has an active sitting request |
 | `GET` | `/api/pets/:id/posts/` | `PRIVATE` | List all posts about a pet |
 | `GET` | `/api/users/:username/pets/` | `PRIVATE` | List a user's pets |
 | `POST` | `/api/pets/:id/photos/` | `PRIVATE` | Add a photo to your pet — `image` file (JPEG, PNG or WebP, up to 10 MB) |
 | `DELETE` | `/api/pets/:id/photos/:photo_id/` | `PRIVATE` | Delete a photo of your pet |
-| `GET` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Get the care sheet of your pet |
+| `GET` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Get the care sheet of your pet, or of a pet you accepted to sit |
 | `PATCH` | `/api/pets/:id/care-sheet/` | `PRIVATE` | Edit the care sheet of your pet |
 
 ---
@@ -410,6 +434,19 @@ Two access levels are used across all endpoints:
 | `PATCH` | `/api/sitters/me/` | `PRIVATE` | Edit some fields of your sitter profile |
 | `DELETE` | `/api/sitters/me/` | `PRIVATE` | Stop being a sitter |
 | `GET` | `/api/users/:username/sitter/` | `PRIVATE` | Get the sitter profile of a user |
+
+---
+
+### Sitting Requests
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/sitting-requests/?role=&status=` | `PRIVATE` | List the requests you sent or received — `role` is `owner` or `sitter`, both filters are optional |
+| `POST` | `/api/sitting-requests/` | `PRIVATE` | Ask a sitter — body: `{ "sitter": "sara" , "pets": [1] , "start_date": "2027-01-10" , "end_date": "2027-01-13" , "message": "" }` |
+| `GET` | `/api/sitting-requests/:id/` | `PRIVATE` | Get a request you sent or received |
+| `POST` | `/api/sitting-requests/:id/accept/` | `PRIVATE` | Accept a request you received |
+| `POST` | `/api/sitting-requests/:id/decline/` | `PRIVATE` | Decline a request you received |
+| `POST` | `/api/sitting-requests/:id/cancel/` | `PRIVATE` | Cancel a request you sent, or one you accepted |
 
 ---
 
