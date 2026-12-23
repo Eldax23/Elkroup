@@ -79,7 +79,7 @@ class SitterProfile(models.Model):
 
     # the price of one night for each pet , in egyptian pounds
     # only null for the profiles created before the prices were added , they aren't listed until they set one
-    nightly_price = models.PositiveIntegerField(null=True , validators=[MinValueValidator(1) , MaxValueValidator(MAX_NIGHTLY_PRICE)])
+    nightly_price = models.PositiveIntegerField(null=True , blank=True , validators=[MinValueValidator(1) , MaxValueValidator(MAX_NIGHTLY_PRICE)])
 
     # turned off when the sitter doesn't want new requests
     available = models.BooleanField(default=True)

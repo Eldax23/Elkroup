@@ -150,6 +150,18 @@ class SitterTests(APITestCase):
         self.client.force_authenticate(User.objects.get(username='bob'))
         self.assertEqual(len(self.client.get('/api/sitters/').data['results']) , 1)
 
+    # the admin shouldn't have to make up a price to edit an old profile
+    def test_admin_can_edit_a_sitter_without_a_price(self):
+        profile = create_sitter('bob' , nightly_price=None)
+        self.client.force_authenticate(None)
+        self.client.force_login(User.objects.create_superuser(username='admin' , email='admin@example.com' , password='StrongPass123!'))
+        data = {'user': profile.user.pk , 'governorate': 'giza' , 'home_type': 'apartment' , 'accepts': 'cat' , 'nightly_price': ''
+                , 'experience_years': 0 , 'max_pets': 1}
+        res = self.client.post(f'/admin/sitters/sitterprofile/{profile.pk}/change/' , data)
+        self.assertEqual(res.status_code , 302)
+        profile.refresh_from_db()
+        self.assertEqual((profile.governorate , profile.available , profile.nightly_price) , ('giza' , False , None))
+
     def test_sitters_are_fetched_without_extra_queries(self):
         for i in range(5):
             Pet.objects.create(owner=create_sitter(f'sitter{i}').user , name='x' , species='cat')
