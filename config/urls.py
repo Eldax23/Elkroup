@@ -33,7 +33,8 @@ urlpatterns = [
     path('api/' , include('apps.posts.urls')),
     path('api/' , include('apps.chat.urls')),
     path('api/' , include('apps.pets.urls')),
-    path('api/' , include('apps.sitters.urls'))
+    path('api/' , include('apps.sitters.urls')),
+    path('api/' , include('apps.stays.urls'))
 ]
 
 # serve the uploaded files (only works when DEBUG is True)
