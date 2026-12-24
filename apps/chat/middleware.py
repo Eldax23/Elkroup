@@ -34,6 +34,8 @@ class JWTAuthMiddleware(BaseMiddleware):
                 access_token = AccessToken(token)
                 # the same checks as the api , so banned users and old passwords are rejected
                 scope['user'] = await database_sync_to_async(JWTAuthentication().get_user)(access_token)
+                # the consumer checks it again while the chat is open
+                scope['access_token'] = access_token
                 logger.info(f"JWT: Successfully authenticated user {scope['user'].pk}")
             except AuthenticationFailed as e:
                 logger.warning(f"JWT rejected: {e}")
