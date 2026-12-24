@@ -1,0 +1,82 @@
+# Architecture
+
+How Elkroup is built today, and what gets added on the way to a finished website. The order of the work is in the [roadmap](roadmap.md).
+
+## Overview
+
+```mermaid
+flowchart LR
+    site["Website (planned)<br/>React + Vite"]
+    subgraph backend [Backend]
+        api["REST API<br/>Django REST Framework"]
+        ws["WebSocket<br/>Django Channels"]
+    end
+    site -->|HTTPS| api
+    site -->|WebSocket| ws
+    api --> db[(PostgreSQL)]
+    ws --> db
+    ws <--> redis[(Redis)]
+    api --> files[Uploaded photos]
+    api --> mail[Mail server]
+```
+
+One Django project serves both the API and the chat, through Daphne. Redis only passes live events between connections, so nothing is lost if it restarts.
+
+## Apps
+
+| App | What it owns |
+|---|---|
+| `users` | Accounts, email verification, profiles, follows |
+| `posts` | Posts, likes, comments, feed |
+| `chat` | Rooms, messages, the WebSocket |
+| `pets` | Pets, photos, owner history, care sheets |
+| `sitters` | Sitter profiles and their list |
+| `stays` | Sitting requests, and later the stay itself |
+
+`config/` has the settings and what all the apps share, like cleaning the photos and deleting unused files.
+
+### Planned apps
+
+| App | What it will own |
+|---|---|
+| `notifications` | The list of notifications, sent live and by email |
+| `trust` | Reviews, vouches, reports and blocked users |
+| `adoption` | Listings, applications and moving a pet to its new owner |
+| `payments` | Payments, refunds, payouts and their ledger |
+
+## Decisions
+
+**One backend, not microservices.** Accepting a request touches the sitter, the pets and the request together. In one database that is a single transaction.
+
+**The database protects the rules.** Actions that can race, like two sitters accepting the same pet, lock the rows they depend on. Users are always locked in the same order, so two requests can't wait for each other forever. Simple rules are also constraints, like one current owner for each pet.
+
+**Deadlines are calculated, not scheduled.** A pending request shows as `expired` once its start date passes, without a job that updates it. New deadlines should work the same way. A background worker is only added when something has to happen without anyone opening the app, like an email about a missed check-in.
+
+**Days follow the time in Egypt.** The server uses UTC, but a stay starts and ends at midnight in Cairo.
+
+**Prices are whole Egyptian pounds.** The price is copied to the request when it's sent, so later edits don't change it.
+
+**Photos are cleaned before saving.** They are made smaller, and the location saved by the phone is removed. Replaced and deleted photos are removed from the storage too.
+
+**Private data has its own endpoint.** The care sheet is never included with the pet, so it can't be shown by mistake. See [permissions](permissions.md).
+
+## Website
+
+It will live in `frontend/` in this repo, so a feature and its page can be reviewed together.
+
+- It uses the same public API as any other client, described in `/api/docs/`.
+- English first. Layouts use start and end instead of left and right, so Arabic can be added without rebuilding the pages.
+- It should work well on a phone, because that's where most check-ins will be sent from.
+- Until payments are added, it shows the price and says that the owner and the sitter settle it themselves.
+
+## Going live
+
+Things that work on one machine today and have to change for the first deployment:
+
+| Today | Live |
+|---|---|
+| Photos are saved on the disk, and only served when `DEBUG` is on | Object storage |
+| Emails are printed in the terminal | A real mail server, set with the `EMAIL_*` variables |
+| Only `localhost` is an allowed host | Allowed hosts from the environment |
+| The WebSocket only accepts pages from an allowed host | It also accepts the website's address |
+| Django doesn't serve the admin's static files without `DEBUG` | Static files are collected and served |

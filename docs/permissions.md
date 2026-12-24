@@ -1,0 +1,50 @@
+# Permissions
+
+Who can see and change what. Every endpoint needs a login, except registering, logging in, refreshing a token and verifying an email.
+
+## Today
+
+| Data | Who can see it | Who can change it |
+|---|---|---|
+| Profile | Any user | The user |
+| Email address | The user | Nobody, after registering |
+| Posts and comments | Any user | The author |
+| Pet, photos and owner history | Any user | The owner — the history is only written by the app |
+| Care sheet | The owner, and a sitter who accepted the pet until the last day | The owner |
+| Sitter profile | Any user, unless the sitter is banned | The sitter |
+| Sitting request | Its owner and its sitter | Depends on the action, see below |
+| Chat room and messages | Its members | The sender, for their own messages |
+
+A sitter profile only shows the governorate and the area. The app never asks for the address, the owner and the sitter share it in the chat.
+
+### Sitting requests
+
+| Action | Owner | Sitter |
+|---|---|---|
+| Send | Yes, with a verified email | — |
+| Accept or decline | — | While it's pending |
+| Cancel | While it's pending or accepted, until the end of the start date | After accepting, until the end of the start date |
+| End early | After the start date | — |
+
+### Verified email
+It's needed to become a sitter and to send a request. Everything else works without it.
+
+## Planned
+
+| Data | Who can see it | Who can change it |
+|---|---|---|
+| Check-ins | The owner and the sitter of the stay | Nobody, after sending |
+| Notifications | The user who received them | The user, to mark them as read |
+| Reviews | Any user, after both sides wrote one or 14 days passed | Nobody, after sending |
+| Vouches | Any user | The user who wrote it |
+| Reports | The admins and the user who sent it | The admins |
+| Adoption listing | Any user | The owner of the pet |
+| Adoption application | The applicant and the owner of the pet | The applicant, until it's answered |
+| Payments | The owner and the sitter of the stay, and the admins | Nobody, corrections are new entries |
+
+A blocked user can't message the other user, send them a request or apply to adopt from them.
+
+## Rules for new endpoints
+- Private data goes in its own endpoint, never as a field that is hidden sometimes.
+- Something the user can't see returns `404`, so it doesn't tell that it exists. The care sheet returns `403`, because the pet itself is already public.
+- Each rule has a test with a user who isn't allowed.
