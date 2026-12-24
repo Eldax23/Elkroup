@@ -4,6 +4,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenBlacklistSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView , TokenRefreshView
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.response import Response
 from rest_framework.decorators import api_view , authentication_classes , permission_classes , throttle_classes
 from rest_framework.throttling import UserRateThrottle
@@ -16,7 +17,7 @@ from .models import User , Follow
 
 from .emails import send_password_reset_email , send_verification_email
 from .serializers import DetailSerializer , PasswordResetConfirmSerializer , PasswordResetSerializer , RefreshSerializer , RegisteredSerializer , VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
-from .throttles import PasswordResetAddressThrottle , PasswordResetEmailThrottle
+from .throttles import AccountLoginThrottle , AddressLoginThrottle , PasswordResetAddressThrottle , PasswordResetEmailThrottle
 
 
 
@@ -55,10 +56,21 @@ class RegisterView(generics.CreateAPIView):
 
 
 @extend_schema_view(
-    post=extend_schema(summary='Login and get the access and refresh tokens'),
+    post=extend_schema(summary='Login and get the access and refresh tokens , at most 10 failed attempts an hour'),
 )
 class LoginView(TokenObtainPairView):
-    pass
+    throttle_classes = [AccountLoginThrottle , AddressLoginThrottle]
+
+    def get_throttles(self):
+        # kept to count the attempt if it fails
+        self.throttles = super().get_throttles()
+        return self.throttles
+
+    def handle_exception(self , exc):
+        if isinstance(exc , AuthenticationFailed):
+            for throttle in self.throttles:
+                throttle.count_failure()
+        return super().handle_exception(exc)
 
 
 @extend_schema_view(
