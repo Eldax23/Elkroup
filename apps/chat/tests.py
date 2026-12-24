@@ -1,6 +1,7 @@
 import os
 from unittest import skipUnless
 
+from channels.db import database_sync_to_async
 from channels.layers import channel_layers
 from channels.testing import WebsocketCommunicator
 from django.conf import settings
@@ -142,6 +143,53 @@ class ChatConsumerTests(TransactionTestCase):
         events = await self.until(alice , type='message')
         self.assertEqual([event['type'] for event in events] , ['message'])
         await alice.disconnect()
+
+    # waits until the server closes this socket , after reading what was sent before that
+    async def closed(self , socket):
+        while True:
+            event = await socket.receive_output(timeout=5)
+            if event['type'] == 'websocket.close':
+                return event['code']
+
+    async def test_banned_users_are_disconnected(self):
+        alice , bob = await self.join_both()
+        # an edit that isn't a ban keeps him connected
+        self.bob.bio = 'hello'
+        await self.bob.asave()
+        self.bob.is_active = False
+        await self.bob.asave()
+        self.assertEqual(await self.closed(bob) , 4001)
+        # the server ends the connection , like a real one does after closing it
+        await bob.disconnect(code=4001)
+        await self.until(alice , type='presence' , username='bob' , online=False)
+
+        # he can't come back with the same token , and alice is still connected
+        again , connected = await self.join(self.bob)
+        self.assertFalse(connected)
+        await alice.send_json_to({'type': 'message' , 'content': 'hey'})
+        await self.until(alice , type='message')
+        await alice.disconnect()
+
+    async def test_changing_the_password_closes_the_chats(self):
+        url = f'/ws/chat/{self.room.pk}/?token={AccessToken.for_user(self.bob)}'
+        bob , _ = await self.join(self.bob)
+        await database_sync_to_async(self.bob.set_password)('AnotherPass456!')
+        await self.bob.asave(update_fields=['password'])
+        self.assertEqual(await self.closed(bob) , 4001)
+
+        old = WebsocketCommunicator(application , url , headers=[(b'origin' , b'http://localhost:5173')])
+        self.assertFalse((await old.connect(timeout=5))[0])
+        # a new token works
+        new , connected = await self.join(self.bob)
+        self.assertTrue(connected)
+        await new.disconnect()
+
+    async def test_deleted_users_are_disconnected(self):
+        carol_room = await database_sync_to_async(Room.get_or_create_dm)(self.alice , self.carol)
+        self.room = carol_room[0]
+        carol , _ = await self.join(self.carol)
+        await self.carol.adelete()
+        self.assertEqual(await self.closed(carol) , 4001)
 
     async def test_message_and_typing(self):
         alice , bob = await self.join_both()
