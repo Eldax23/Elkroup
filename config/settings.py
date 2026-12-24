@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 
 from pathlib import Path 
 import os
+import sys
 from datetime import timedelta
 from dotenv import load_dotenv
 
@@ -87,13 +88,30 @@ SIMPLE_JWT = {
 }
 
 
+REDIS_HOST = os.getenv('REDIS_HOST' , '127.0.0.1')
+
 CHANNEL_LAYERS = {
     "default": {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
-            "hosts": [(os.getenv('REDIS_HOST' , '127.0.0.1'), 6379)],
+            "hosts": [(REDIS_HOST, 6379)],
         },
     }
+}
+
+# the limits of the logins and the emails are counted here
+# in another redis database , so clearing the cache doesn't touch the chat
+REDIS_CACHE = {
+    'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+    'LOCATION': f'redis://{REDIS_HOST}:6379/1',
+    # don't keep the user waiting if redis is down
+    'OPTIONS': {'socket_connect_timeout': 1 , 'socket_timeout': 1},
+}
+
+# the tests use the memory , so they don't need redis or change what is saved in it
+TESTING = 'test' in sys.argv[1:2]
+CACHES = {
+    'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'} if TESTING else REDIS_CACHE,
 }
 
 

@@ -7,7 +7,6 @@ from rest_framework_simplejwt.views import TokenObtainPairView , TokenRefreshVie
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.response import Response
 from rest_framework.decorators import api_view , authentication_classes , permission_classes , throttle_classes
-from rest_framework.throttling import UserRateThrottle
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 # Create your views here.
@@ -17,7 +16,10 @@ from .models import User , Follow
 
 from .emails import send_password_reset_email , send_verification_email
 from .serializers import DetailSerializer , PasswordResetConfirmSerializer , PasswordResetSerializer , RefreshSerializer , RegisteredSerializer , VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
-from .throttles import AccountLoginThrottle , AddressLoginThrottle , PasswordResetAddressThrottle , PasswordResetEmailThrottle
+from .throttles import (
+    AccountLoginThrottle , EmailResetThrottle , ResendVerificationThrottle , SenderAccountLoginThrottle
+    , SenderEmailResetThrottle , SenderLoginThrottle , SenderResetThrottle
+)
 
 
 
@@ -59,17 +61,28 @@ class RegisterView(generics.CreateAPIView):
     post=extend_schema(summary='Login and get the access and refresh tokens , at most 10 failed attempts an hour'),
 )
 class LoginView(TokenObtainPairView):
-    throttle_classes = [AccountLoginThrottle , AddressLoginThrottle]
+    throttle_classes = [SenderAccountLoginThrottle , SenderLoginThrottle , AccountLoginThrottle]
+    throttles = ()
 
     def get_throttles(self):
-        # kept to count the attempt if it fails
+        # kept to give back the attempts that shouldn't be counted
         self.throttles = super().get_throttles()
         return self.throttles
 
+    def give_back(self):
+        for throttle in self.throttles:
+            throttle.give_back()
+
+    def post(self , request , *args , **kwargs):
+        response = super().post(request , *args , **kwargs)
+        self.give_back()
+        return response
+
     def handle_exception(self , exc):
-        if isinstance(exc , AuthenticationFailed):
-            for throttle in self.throttles:
-                throttle.count_failure()
+        # only wrong passwords are counted
+        # the blocked attempts aren't , otherwise one sender could use up the limit of the whole account
+        if not isinstance(exc , AuthenticationFailed):
+            self.give_back()
         return super().handle_exception(exc)
 
 
@@ -78,10 +91,6 @@ class LoginView(TokenObtainPairView):
 )
 class RefreshTokenView(TokenRefreshView):
     serializer_class = RefreshSerializer
-
-
-class ResendVerificationThrottle(UserRateThrottle):
-    rate = '3/hour'
 
 
 @extend_schema(summary='Send a new verification link to your email , at most 3 times an hour' , request=None , responses=DetailSerializer)
@@ -123,14 +132,14 @@ def verify_email(request):
 @api_view(['POST'])
 @authentication_classes([])
 @permission_classes([permissions.AllowAny])
-@throttle_classes([PasswordResetEmailThrottle , PasswordResetAddressThrottle])
+@throttle_classes([SenderEmailResetThrottle , SenderResetThrottle])
 def password_reset(request):
     serializer = PasswordResetSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    user = User.objects.filter(email=serializer.validated_data['email'] , is_active=True).first()
-    if user:
+    user = User.objects.filter(email=serializer.validated_data['email']).first()
+    if user and user.can_reset_password and EmailResetThrottle().allow_request(request , None):
         send_password_reset_email(user)
-    # the same answer if there is no account
+    # the same answer if nothing was sent
     return Response({'detail': 'if this email has an account , a link was sent to it'})
 
 

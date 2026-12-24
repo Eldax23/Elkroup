@@ -44,7 +44,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    # redis only passes live events between users , nothing in it needs to be saved
+    # redis passes live events between users and counts the login limits , nothing in it needs to be saved
     tmpfs: /data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

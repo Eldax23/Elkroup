@@ -74,7 +74,7 @@ class PasswordResetConfirmSerializer(EmailLinkSerializer):
 
     def validate(self , data):
         data = super().validate(data)
-        if not data['user'].is_active:
+        if not data['user'].can_reset_password:
             raise serializers.ValidationError('the link is invalid or expired')
         try:
             # it can't be similar to the username or the email
