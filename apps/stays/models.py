@@ -13,6 +13,24 @@ def today():
     return timezone.localdate(timezone=ZoneInfo('Africa/Cairo'))
 
 
+# if nobody confirms the handover by the end of the day after the start date , the stay was missed
+def first_day_not_missed():
+    return today() - timedelta(days=1)
+
+
+# the conditions of the statuses that depend on the time
+def not_expired():
+    return models.Q(start_date__gte=today())
+
+
+def not_missed():
+    return models.Q(handed_over_at__isnull=False) | models.Q(start_date__gte=first_day_not_missed())
+
+
+def not_returned(now):
+    return models.Q(returned_at=None) | models.Q(returned_at__gt=now)
+
+
 class SittingRequestQuerySet(models.QuerySet):
     # fetch everything needed to show the requests , without extra queries for each one
     def with_details(self):
@@ -22,26 +40,47 @@ class SittingRequestQuerySet(models.QuerySet):
     def of_user(self , user):
         return self.filter(models.Q(owner=user) | models.Q(sitter=user))
 
-    # expired requests are still saved as pending , so they need to be separated by the date
+    # some statuses are never saved , they depend on the time (check current_status , it has the same rules)
     def with_status(self , status):
         Status = SittingRequest.Status
-        if status == Status.PENDING:
-            return self.filter(status=Status.PENDING , start_date__gte=today())
-        if status == Status.EXPIRED:
-            return self.filter(status=Status.PENDING , start_date__lt=today())
-        return self.filter(status=status)
+        if status in (Status.PENDING , Status.EXPIRED):
+            pending = self.filter(status=Status.PENDING)
+            return pending.filter(not_expired()) if status == Status.PENDING else pending.exclude(not_expired())
+        if status not in (Status.ACCEPTED , Status.MISSED , Status.IN_PROGRESS , Status.RETURNED):
+            return self.filter(status=status)
+
+        now = timezone.now()
+        accepted = self.filter(status=Status.ACCEPTED)
+        if status == Status.RETURNED:
+            return accepted.filter(returned_at__lte=now)
+        accepted = accepted.filter(not_returned(now))
+        if status == Status.IN_PROGRESS:
+            return accepted.filter(handed_over_at__lte=now)
+        if status == Status.MISSED:
+            return accepted.exclude(not_missed())
+        return accepted.filter(not_missed()).exclude(handed_over_at__isnull=False , handed_over_at__lte=now)
 
     # the requests that share at least one night with these dates
     # a stay can start on the same day another one ends
     def overlapping(self , start_date , end_date):
         return self.filter(start_date__lt=end_date , end_date__gt=start_date)
 
-    # waiting for an answer , or accepted and didn't end yet
+    # the pets are with the sitter , or will be
+    # the owner knows that they are back home , so his confirmation is enough to free the nights
+    def booked(self):
+        Status = SittingRequest.Status
+        return self.filter(
+            models.Q(status=Status.DISPUTED) | (models.Q(status=Status.ACCEPTED) & not_returned(timezone.now()) & not_missed())
+            , owner_confirmed_return_at=None
+        )
+
+    # waiting for something , like an answer , the pets to come back or an admin
     def active(self):
         Status = SittingRequest.Status
         return self.filter(
-            models.Q(status=Status.PENDING , start_date__gte=today())
-            | models.Q(status=Status.ACCEPTED , end_date__gte=today())
+            (models.Q(status=Status.PENDING) & not_expired())
+            | (models.Q(status=Status.ACCEPTED) & not_returned(timezone.now()) & not_missed())
+            | models.Q(status=Status.DISPUTED)
         )
 
 
@@ -50,16 +89,26 @@ class SittingRequest(models.Model):
     MAX_NIGHTS = 90
     # how early a stay can be requested
     MAX_DAYS_AHEAD = 365
+    # when only one side confirms , it counts as confirmed after this time unless the other one objects
+    HANDOVER_WAIT = timedelta(hours=24)
+    RETURN_WAIT = timedelta(hours=48)
 
     class Status(models.TextChoices):
         PENDING = 'pending'
         ACCEPTED = 'accepted'
         DECLINED = 'declined'
         CANCELLED = 'cancelled'
-        # the owner took his pets home before the last day
-        ENDED = 'ended'
-        # never saved , it's a pending request that wasn't answered before its start date passed
+        # someone reported a problem , it waits for an admin
+        DISPUTED = 'disputed'
+
+        # the ones below are never saved , they depend on the time (check current_status)
+        # a pending request that wasn't answered before its start date passed
         EXPIRED = 'expired'
+        # an accepted one that nobody confirmed its handover
+        MISSED = 'missed'
+        # the pets are with the sitter , until the return is confirmed
+        IN_PROGRESS = 'in_progress'
+        RETURNED = 'returned'
 
     class Side(models.TextChoices):
         OWNER = 'owner'
@@ -81,11 +130,26 @@ class SittingRequest(models.Model):
     nightly_price = models.PositiveIntegerField()
     total_price = models.PositiveIntegerField()
 
-    status = models.CharField(max_length=10 , choices=Status.choices , default=Status.PENDING)
+    status = models.CharField(max_length=20 , choices=Status.choices , default=Status.PENDING)
     # who cancelled it , null if it wasn't cancelled
     cancelled_by = models.CharField(max_length=10 , choices=Side.choices , null=True , blank=True)
-    # the day the stay was ended early , the original dates and price stay the same
-    ended_on = models.DateField(null=True , blank=True)
+
+    # when each side confirmed that the sitter took the pets
+    owner_confirmed_handover_at = models.DateTimeField(null=True , blank=True)
+    sitter_confirmed_handover_at = models.DateTimeField(null=True , blank=True)
+    # when it counts as confirmed , in the future while the other side can still object
+    handed_over_at = models.DateTimeField(null=True , blank=True)
+
+    # the same for the return
+    owner_confirmed_return_at = models.DateTimeField(null=True , blank=True)
+    sitter_confirmed_return_at = models.DateTimeField(null=True , blank=True)
+    returned_at = models.DateTimeField(null=True , blank=True)
+
+    # kept after the admin closes it
+    disputed_by = models.CharField(max_length=10 , choices=Side.choices , null=True , blank=True)
+    disputed_at = models.DateTimeField(null=True , blank=True)
+    dispute_reason = models.TextField(blank=True , max_length=2000)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -108,17 +172,71 @@ class SittingRequest(models.Model):
     def nights(self):
         return (self.end_date - self.start_date).days
 
+    # the same rules as with_status in the queryset
     @property
     def current_status(self):
-        if self.status == self.Status.PENDING and self.start_date < today():
-            return self.Status.EXPIRED
-        return self.status
+        Status = self.Status
+        if self.status == Status.PENDING and self.start_date < today():
+            return Status.EXPIRED
+        if self.status != Status.ACCEPTED:
+            return self.status
+
+        now = timezone.now()
+        if self.returned_at and self.returned_at <= now:
+            return Status.RETURNED
+        if self.handed_over_at is None:
+            return Status.MISSED if self.start_date < first_day_not_missed() else Status.ACCEPTED
+        return Status.IN_PROGRESS if self.handed_over_at <= now else Status.ACCEPTED
+
+    def side_of(self , user):
+        return self.Side.OWNER if self.owner_id == user.pk else self.Side.SITTER
+
+    def confirmed_handover(self , side):
+        return getattr(self , f'{side.value}_confirmed_handover_at')
+
+    def confirmed_return(self , side):
+        return getattr(self , f'{side.value}_confirmed_return_at')
+
+    def confirm_handover(self , side):
+        now = timezone.now()
+        setattr(self , f'{side.value}_confirmed_handover_at' , now)
+        both = self.owner_confirmed_handover_at and self.sitter_confirmed_handover_at
+        self.handed_over_at = now if both else now + self.HANDOVER_WAIT
+
+    def reject_handover(self , side):
+        # the pets are already back home , and their nights could be booked again , so it can't start over
+        if self.returned_at:
+            self.status , self.cancelled_by = self.Status.CANCELLED , side
+        self.owner_confirmed_handover_at = self.sitter_confirmed_handover_at = self.handed_over_at = None
+        self.owner_confirmed_return_at = self.sitter_confirmed_return_at = self.returned_at = None
+
+    def confirm_return(self , side):
+        now = timezone.now()
+        # he can't confirm the return of pets that weren't handed over
+        if self.status == self.Status.ACCEPTED and self.handed_over_at > now and not self.confirmed_handover(side):
+            self.confirm_handover(side)
+
+        setattr(self , f'{side.value}_confirmed_return_at' , now)
+        # a disputed stay is only closed by an admin , but its confirmations are still saved
+        if self.status != self.Status.DISPUTED:
+            both = self.owner_confirmed_return_at and self.sitter_confirmed_return_at
+            self.returned_at = now if both else now + self.RETURN_WAIT
+
+    def dispute(self , side , reason):
+        self.status = self.Status.DISPUTED
+        self.disputed_by , self.disputed_at , self.dispute_reason = side , timezone.now() , reason
+        self.returned_at = None
+
+    # it becomes a returned stay , the dispute itself is kept
+    def close_dispute(self):
+        self.status = self.Status.ACCEPTED
+        self.returned_at = timezone.now()
 
     # the most pets that this sitter already accepted for a single night between these dates
     @classmethod
     def busiest_night(cls , sitter , start_date , end_date):
         stays = list(
-            cls.objects.filter(sitter=sitter , status=cls.Status.ACCEPTED).overlapping(start_date , end_date)
+            cls.objects.filter(sitter=sitter).booked().overlapping(start_date , end_date)
             .annotate(pets_count=models.Count('pets')).values_list('start_date' , 'end_date' , 'pets_count')
         )
         nights = [start_date + timedelta(days=i) for i in range((end_date - start_date).days)]
@@ -127,15 +245,13 @@ class SittingRequest(models.Model):
     # are any of these pets already staying with a sitter between these dates
     @classmethod
     def already_booked(cls , pets , start_date , end_date):
-        stays = cls.objects.filter(pets__in=pets , status=cls.Status.ACCEPTED)
+        stays = cls.objects.filter(pets__in=pets).booked()
         return stays.overlapping(start_date , end_date).exists()
 
-    # a sitter needs the care sheet from the moment he accepts until the last day
+    # a sitter needs the care sheet from the moment he accepts until the pet is back home , even if it's late
     @classmethod
     def can_see_care_sheet(cls , user , pet):
-        return cls.objects.filter(
-            sitter=user , pets=pet , status=cls.Status.ACCEPTED , end_date__gte=today()
-        ).exists()
+        return cls.objects.filter(sitter=user , pets=pet).booked().exists()
 
 
 # a pet in a sitting request
