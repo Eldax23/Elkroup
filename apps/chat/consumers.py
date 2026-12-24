@@ -1,6 +1,7 @@
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
 from .models import Room , Message
+from .signals import user_group
 import json
 import logging
 
@@ -31,6 +32,9 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # only set after the check , so rejected users don't trigger presence on disconnect
         self.room_group = f'room__{self.room_id}'
 
+        # used to close the connection when the user gets banned or changes his password
+        await self.channel_layer.group_add(user_group(self.user.id) , self.channel_name)
+
         # adding the connection to the room
         await self.channel_layer.group_add(self.room_group , self.channel_name)
         await self.accept()
@@ -50,6 +54,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
     # which also triggers the presence event handler
     async def disconnect(self, code):
         if hasattr(self,'room_group'):
+            await self.channel_layer.group_discard(user_group(self.user.id) , self.channel_name)
             await self.channel_layer.group_discard(self.room_group , self.channel_name)
             await self.channel_layer.group_send(self.room_group , {
                 'type': 'presence',
@@ -209,6 +214,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
         # this user closed one of his tabs but he is still connected from this one
         if not event['online'] and event['user_id'] == self.user.id:
             await self.channel_layer.group_send(self.room_group , me)
+
+
+    # the user got banned , deleted or changed his password (check signals.py)
+    async def logged_out(self , event):
+        await self.close(code=4001)
 
 
     # check whether a user a member of this room or no
