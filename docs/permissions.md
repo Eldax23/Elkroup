@@ -27,7 +27,7 @@ A sitter profile only shows the governorate and the area. The app never asks for
 | Confirm the handover | From the start date | From the start date |
 | Reject the handover | Until it's complete | Until it's complete |
 | Confirm the return | After the handover | After the handover |
-| Report a problem | While it's in progress | While it's in progress |
+| Report a problem | From the first handover confirmation until the stay is over | The same |
 
 Only an admin can close a reported problem.
 

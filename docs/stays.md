@@ -25,6 +25,7 @@ stateDiagram-v2
 ### Handover
 1. The owner and the sitter each confirm that the pets were handed over, from the start date.
 2. If only one confirms, the other has 24 hours to reject it, which removes the confirmation. After that it counts as confirmed.
+   If it's rejected when it's too late to confirm again, it becomes a problem for an admin, because they don't agree about where the pets are.
 3. If nobody confirms by the end of the day after the start date, the request shows as `missed`.
 4. Cancelling works until someone confirms the handover. If it didn't happen, reject it first.
 
@@ -35,18 +36,18 @@ stateDiagram-v2
 4. Confirming the return also confirms the handover, in case that side forgot it.
 
 ### Problems
-- Either side can report a problem while the stay is in progress, with a reason that both of them can read.
+- Either side can report a problem after someone confirms the handover and until the stay is over, with a reason that both of them can read.
 - The stay waits for an admin, who closes it from the admin pages. Then it becomes `returned`, and the report stays with it.
 - The return can still be confirmed in the meantime. It doesn't close the report, but the owner's confirmation closes the care sheet.
 
 ### Rules that follow from this
 - **Care sheet:** visible to the sitter from accepting until the owner confirms the return or the return is complete. If the handover was missed, it closes with it.
-- **Late return:** the stay stays `in_progress` after its last day until the return is confirmed, so the sitter keeps the care sheet while they still have the pet.
+- **Late return:** the stay stays `in_progress` after its last day until the return is confirmed, so the sitter keeps the care sheet while they still have the pet. Until then, the pet and the sitter's place are booked for tonight.
 - **Every confirmation** saves who did it and when. `handed_over_at` and `returned_at` are the moments when they take effect, and they are in the future while the other side can still object.
 
 ### Deleted accounts and pets
-- When someone deletes their account, their active requests are cancelled and the rest stay the same. If someone already confirmed the return or reported a problem, the stay finishes normally instead. The other person still sees them, with `null` in place of the deleted one.
-- After both accounts are deleted, their requests are deleted too.
+- When someone deletes their account, their active requests are cancelled and the rest stay the same. If the handover was already confirmed, the stay becomes `disputed` instead, because the pets could still be with the sitter. If someone already confirmed the return or reported a problem, it finishes normally. The other person still sees them, with `null` in place of the deleted one.
+- After both accounts are deleted, their requests are deleted too, except the problems that an admin didn't close.
 - The name and species of each pet are saved with the request, so a past stay still shows them after the pet is deleted. The photos and the care sheet aren't kept.
 
 ## Planned
