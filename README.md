@@ -2,7 +2,14 @@
 
 A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
 
-Pet profiles, private care sheets, sitter profiles, sitting requests and real-time chat work today, along with a social feed for pets. Payments, reviews and adoption are next.
+Pet profiles, private care sheets, sitter profiles, sitting requests and real-time chat work today, along with a social feed for pets. The stay itself, reviews and the website are next.
+
+The design is in [`docs/`](docs):
+
+- [Architecture](docs/architecture.md) — how the parts fit together, and why
+- [Stays](docs/stays.md) — a sitting request from sending it to getting the pet back
+- [Permissions](docs/permissions.md) — who can see and change what
+- [Roadmap](docs/roadmap.md) — what is done and what is next
 
 ---
 
@@ -91,6 +98,7 @@ Pet profiles, private care sheets, sitter profiles, sitting requests and real-ti
 │   ├── pets/        # pet profiles, photos, owner history, care sheets
 │   ├── sitters/     # sitter profiles and their list
 │   └── stays/       # sitting requests
+├── docs/            # design and roadmap
 ├── manage.py
 └── requirements.txt
 ```
@@ -272,8 +280,8 @@ To run it without Docker, follow the steps below.
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/your-username/social-app.git
-cd social-app
+git clone https://github.com/Eldax23/Elkroup.git
+cd Elkroup
 
 # 2. Create and activate a virtual environment
 python -m venv venv
