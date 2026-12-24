@@ -2,7 +2,7 @@
 
 A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
 
-Pet profiles, private care sheets, sitter profiles, sitting requests and real-time chat work today, along with a social feed for pets. The stay itself, reviews and the website are next.
+Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, and real-time chat work today, along with a social feed for pets. Daily check-ins, reviews and the website are next.
 
 The design is in [`docs/`](docs):
 
@@ -58,7 +58,7 @@ The design is in [`docs/`](docs):
 - Up to 10 photos for each pet
 - Posts about each pet in one place
 - Owner history that stays with the pet
-- Private care sheet (food, medicine, vet and emergency contact), only visible to the owner and to a sitter who accepted to take the pet, until the stay ends
+- Private care sheet (food, medicine, vet and emergency contact), only visible to the owner and to a sitter who accepted to take the pet, until the pet is back home
 
 ### Sitters
 - Sitter profiles with the home, kids, other pets, experience, and which pets they can take
@@ -72,7 +72,9 @@ The design is in [`docs/`](docs):
 - The price is saved with the request, so it doesn't change if the sitter edits it later
 - Sitters accept or decline, and requests expire if nobody answers before the start date passes
 - A sitter can't go over their limit on any night, and a pet can't be booked twice, even with simultaneous requests
-- Either side can cancel an accepted request until the end of its start date, and the owner can end a stay early after that
+- Either side can cancel an accepted request until the handover is confirmed
+- Both sides confirm the handover and the return, and one is enough if the other doesn't object in time
+- Either side can report a problem during the stay, which waits for an admin
 - Past stays are kept after a pet or one of the two accounts is deleted
 
 ### Real-time Chat
@@ -246,9 +248,15 @@ The design is in [`docs/`](docs):
 | `message` | text | optional |
 | `nightly_price` | integer | the sitter's price when the request was sent, in EGP |
 | `total_price` | integer | nightly price × nights × pets |
-| `status` | varchar | `pending`, `accepted`, `declined`, `cancelled` or `ended` (the API shows old pending ones as `expired`) |
+| `status` | varchar | `pending`, `accepted`, `declined`, `cancelled` or `disputed` (the API also shows `expired`, `missed`, `in_progress` and `returned`, which depend on the time) |
 | `cancelled_by` | varchar | `owner` or `sitter`, `null` if it wasn't cancelled |
-| `ended_on` | date | the day the owner ended the stay early, otherwise `null` |
+| `owner_confirmed_handover_at`, `sitter_confirmed_handover_at` | datetime | when each side confirmed it, otherwise `null` |
+| `handed_over_at` | datetime | when the handover counts as confirmed, in the future while the other side can still reject it |
+| `owner_confirmed_return_at`, `sitter_confirmed_return_at` | datetime | when each side confirmed it, otherwise `null` |
+| `returned_at` | datetime | when the return counts as confirmed, in the future while the other side can still report a problem |
+| `disputed_by` | varchar | `owner` or `sitter`, `null` if there was no problem |
+| `disputed_at` | datetime | |
+| `dispute_reason` | text | |
 | `created_at`, `updated_at` | datetime | |
 
 ### stays\_bookedpet
@@ -470,7 +478,10 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/sitting-requests/:id/accept/` | `PRIVATE` | Accept a request you received |
 | `POST` | `/api/sitting-requests/:id/decline/` | `PRIVATE` | Decline a request you received |
 | `POST` | `/api/sitting-requests/:id/cancel/` | `PRIVATE` | Cancel a request you sent, or one you accepted |
-| `POST` | `/api/sitting-requests/:id/end/` | `PRIVATE` | End a stay early after your pets are back home, only for the owner |
+| `POST` | `/api/sitting-requests/:id/handover/confirm/` | `PRIVATE` | Confirm that the pets were handed over, from the start date |
+| `POST` | `/api/sitting-requests/:id/handover/reject/` | `PRIVATE` | Say that the handover didn't happen, before both sides confirm it or 24 hours pass |
+| `POST` | `/api/sitting-requests/:id/return/confirm/` | `PRIVATE` | Confirm that the pets are back home, the stay is over after both sides do it or 48 hours pass |
+| `POST` | `/api/sitting-requests/:id/dispute/` | `PRIVATE` | Report a problem in a stay — body: `{ "reason": "..." }` |
 
 ---
 

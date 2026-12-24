@@ -10,7 +10,7 @@ Who can see and change what. Every endpoint needs a login, except registering, l
 | Email address | The user | Nobody, after registering |
 | Posts and comments | Any user | The author |
 | Pet, photos and owner history | Any user | The owner — the history is only written by the app |
-| Care sheet | The owner, and a sitter who accepted the pet until the last day | The owner |
+| Care sheet | The owner, and a sitter who accepted the pet until it is back home | The owner |
 | Sitter profile | Any user, unless the sitter is banned | The sitter |
 | Sitting request | Its owner and its sitter | Depends on the action, see below |
 | Chat room and messages | Its members | The sender, for their own messages |
@@ -23,8 +23,13 @@ A sitter profile only shows the governorate and the area. The app never asks for
 |---|---|---|
 | Send | Yes, with a verified email | — |
 | Accept or decline | — | While it's pending |
-| Cancel | While it's pending or accepted, until the end of the start date | After accepting, until the end of the start date |
-| End early | After the start date | — |
+| Cancel | While it's pending or accepted, until someone confirms the handover | After accepting, until someone confirms the handover |
+| Confirm the handover | From the start date | From the start date |
+| Reject the handover | Until it's complete | Until it's complete |
+| Confirm the return | After the handover | After the handover |
+| Report a problem | While it's in progress | While it's in progress |
+
+Only an admin can close a reported problem.
 
 ### Verified email
 It's needed to become a sitter and to send a request. Everything else works without it.
