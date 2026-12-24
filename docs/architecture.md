@@ -79,4 +79,5 @@ Things that work on one machine today and have to change for the first deploymen
 | Emails are printed in the terminal | A real mail server, set with the `EMAIL_*` variables |
 | Only `localhost` is an allowed host | Allowed hosts from the environment |
 | The WebSocket only accepts pages from an allowed host | It also accepts the website's address |
+| The login limits are counted in the server's memory, and `NUM_PROXIES` is 0 | Counted in Redis, with the real number of proxies |
 | Django doesn't serve the admin's static files without `DEBUG` | Static files are collected and served |
