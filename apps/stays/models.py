@@ -16,9 +16,7 @@ def today():
 class SittingRequestQuerySet(models.QuerySet):
     # fetch everything needed to show the requests , without extra queries for each one
     def with_details(self):
-        return self.select_related('owner' , 'sitter').prefetch_related(
-            models.Prefetch('pets' , queryset=Pet.objects.order_by('pk'))
-        )
+        return self.select_related('owner' , 'sitter').prefetch_related('booked_pets')
 
     # the requests that this user sent or received
     def of_user(self , user):
@@ -67,9 +65,11 @@ class SittingRequest(models.Model):
         OWNER = 'owner'
         SITTER = 'sitter'
 
-    owner = models.ForeignKey(User , on_delete=models.CASCADE , related_name='sent_sitting_requests')
-    sitter = models.ForeignKey(User , on_delete=models.CASCADE , related_name='received_sitting_requests')
-    pets = models.ManyToManyField(Pet , related_name='sitting_requests')
+    # null if he deleted his account , the request stays in the history of the other person (check signals.py)
+    owner = models.ForeignKey(User , on_delete=models.SET_NULL , null=True , related_name='sent_sitting_requests')
+    sitter = models.ForeignKey(User , on_delete=models.SET_NULL , null=True , related_name='received_sitting_requests')
+    # only the pets that still exist , booked_pets has all of them
+    pets = models.ManyToManyField(Pet , through='BookedPet' , related_name='sitting_requests')
 
     # the pets arrive on the first day and go home on the last one
     start_date = models.DateField()
@@ -98,6 +98,11 @@ class SittingRequest(models.Model):
 
     def __str__(self):
         return f"{self.owner} asked {self.sitter} ({self.start_date} to {self.end_date})"
+
+    def add_pets(self , pets):
+        BookedPet.objects.bulk_create(
+            BookedPet(sitting_request=self , pet=pet , name=pet.name , species=pet.species) for pet in pets
+        )
 
     @property
     def nights(self):
@@ -131,3 +136,21 @@ class SittingRequest(models.Model):
         return cls.objects.filter(
             sitter=user , pets=pet , status=cls.Status.ACCEPTED , end_date__gte=today()
         ).exists()
+
+
+# a pet in a sitting request
+# its name and species are saved with it , so the history still shows them after the pet is deleted
+class BookedPet(models.Model):
+    sitting_request = models.ForeignKey(SittingRequest , on_delete=models.CASCADE , related_name='booked_pets')
+    pet = models.ForeignKey(Pet , on_delete=models.SET_NULL , null=True , related_name='bookings')
+    name = models.CharField(max_length=50)
+    species = models.CharField(max_length=10 , choices=Pet.Species.choices)
+
+    class Meta:
+        ordering = ('id' ,)
+        constraints = [
+            models.UniqueConstraint(fields=['sitting_request' , 'pet'] , name='pet_booked_once_in_a_request')
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.species})"
