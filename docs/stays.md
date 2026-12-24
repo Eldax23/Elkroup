@@ -19,6 +19,11 @@ stateDiagram-v2
 - An accepted stay keeps its status after the last day, because nobody confirms the return yet.
 - The sitter's limit and the pet's other bookings are checked when sending, and again when accepting.
 
+### Deleted accounts and pets
+- When someone deletes their account, their active requests are cancelled and the rest stay the same. The other person still sees them, with `null` in place of the deleted one.
+- After both accounts are deleted, their requests are deleted too.
+- The name and species of each pet are saved with the request, so a past stay still shows them after the pet is deleted. The photos and the care sheet aren't kept.
+
 ## Planned: handover and return
 
 This is the design for step 3 of the [roadmap](roadmap.md).

@@ -73,6 +73,7 @@ The design is in [`docs/`](docs):
 - Sitters accept or decline, and requests expire if nobody answers before the start date passes
 - A sitter can't go over their limit on any night, and a pet can't be booked twice, even with simultaneous requests
 - Either side can cancel an accepted request until the end of its start date, and the owner can end a stay early after that
+- Past stays are kept after a pet or one of the two accounts is deleted
 
 ### Real-time Chat
 - DMs between two users
@@ -239,8 +240,8 @@ The design is in [`docs/`](docs):
 | Column | Type | Notes |
 |---|---|---|
 | `id` | integer | primary key |
-| `owner_id` | FK → user | |
-| `sitter_id` | FK → user | |
+| `owner_id` | FK → user | `null` if the owner deleted their account |
+| `sitter_id` | FK → user | `null` if the sitter deleted their account |
 | `start_date`, `end_date` | date | the pets arrive on the first and go home on the last |
 | `message` | text | optional |
 | `nightly_price` | integer | the sitter's price when the request was sent, in EGP |
@@ -250,7 +251,14 @@ The design is in [`docs/`](docs):
 | `ended_on` | date | the day the owner ended the stay early, otherwise `null` |
 | `created_at`, `updated_at` | datetime | |
 
-The pets of each request are in `stays_sittingrequest_pets`.
+### stays\_bookedpet
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `sitting_request_id` | FK → sitting request | |
+| `pet_id` | FK → pet | `null` if the pet was deleted |
+| `name`, `species` | varchar | saved when the request was sent |
+| unique together | — | `(sitting_request, pet)` |
 
 ---
 

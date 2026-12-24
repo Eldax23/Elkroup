@@ -12,7 +12,7 @@ Each step is one or two pull requests, with its tests and docs.
 
 ## Backend
 - [x] **1. Design docs:** the pages in this folder
-- [ ] **2. Account safety:** password reset, limits on login attempts, applying bans to the chat, and keeping the history of stays when an account is deleted
+- [x] **2. Account safety:** password reset, limits on login attempts, applying bans to the chat, and keeping the history of stays when an account is deleted
 - [ ] **3. The stay:** confirming the handover and the return, daily check-ins and an optional meet-up — see [stays](stays.md)
 - [ ] **4. Notifications:** in the app, live, and by email for the important ones
 - [ ] **5. Trust:** reviews from completed stays, vouches, reports and blocking
