@@ -14,8 +14,9 @@ from django.shortcuts import get_object_or_404
 
 from .models import User , Follow
 
-from .emails import send_verification_email
-from .serializers import DetailSerializer , RegisteredSerializer , VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
+from .emails import send_password_reset_email , send_verification_email
+from .serializers import DetailSerializer , PasswordResetConfirmSerializer , PasswordResetSerializer , RefreshSerializer , RegisteredSerializer , VerifyEmailSerializer , RegisterSerializer , UpdateProfileSerializer , MyProfileSerializer , ProfileSerializer
+from .throttles import PasswordResetAddressThrottle , PasswordResetEmailThrottle
 
 
 
@@ -64,7 +65,7 @@ class LoginView(TokenObtainPairView):
     post=extend_schema(summary='Get a new access token with your refresh token'),
 )
 class RefreshTokenView(TokenRefreshView):
-    pass
+    serializer_class = RefreshSerializer
 
 
 class ResendVerificationThrottle(UserRateThrottle):
@@ -99,6 +100,46 @@ def verify_email(request):
     user.email_verified = True
     user.save(update_fields=['email_verified'])
     return Response({'email_verified': True})
+
+
+# for users who forgot their password , so it doesn't need a token
+@extend_schema(
+    summary='Send a link to choose a new password , at most 3 times an hour for each email',
+    request=PasswordResetSerializer,
+    responses=DetailSerializer,
+)
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+@throttle_classes([PasswordResetEmailThrottle , PasswordResetAddressThrottle])
+def password_reset(request):
+    serializer = PasswordResetSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    user = User.objects.filter(email=serializer.validated_data['email'] , is_active=True).first()
+    if user:
+        send_password_reset_email(user)
+    # the same answer if there is no account
+    return Response({'detail': 'if this email has an account , a link was sent to it'})
+
+
+@extend_schema(
+    summary='Choose a new password with the uid and token from the link',
+    request=PasswordResetConfirmSerializer,
+    responses=DetailSerializer,
+)
+@api_view(['POST'])
+@authentication_classes([])
+@permission_classes([permissions.AllowAny])
+def password_reset_confirm(request):
+    serializer = PasswordResetConfirmSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    user = serializer.validated_data['user']
+    # the old tokens stop working by themselves (check CHECK_REVOKE_TOKEN in settings.py)
+    user.set_password(serializer.validated_data['password'])
+    # the link was opened from the inbox , so the email is verified too
+    user.email_verified = True
+    user.save(update_fields=['password' , 'email_verified'])
+    return Response({'detail': 'your password was changed , login with the new one'})
 
 
 @extend_schema(

@@ -53,6 +53,9 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # how many proxies are in front of the server , they tell it the real address of the user
+    # without a proxy anyone can send a fake address to get around the limits , so it's ignored
+    'NUM_PROXIES': int(os.getenv('NUM_PROXIES' , '0')),
 }
 
 # the api docs in /api/docs/
@@ -78,7 +81,9 @@ SPECTACULAR_SETTINGS = {
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=120),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7)
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    # changing the password logs the user out from everywhere
+    'CHECK_REVOKE_TOKEN': True,
 }
 
 
