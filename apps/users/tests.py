@@ -1,12 +1,16 @@
 import io
 import json
+import os
 import re
 import tempfile
+import time
+import uuid
 from datetime import datetime , timedelta
-from unittest import mock
+from unittest import mock , skipUnless
 from urllib.parse import parse_qs , urlparse
 
 from PIL import Image
+from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
@@ -285,6 +289,10 @@ class PasswordResetTests(APITestCase):
     def setUp(self):
         # the limits are saved in the cache
         cache.clear()
+        # each hour is counted alone , so the tests shouldn't start in one and end in the next
+        patcher = mock.patch('apps.users.throttles.now' , return_value=time.time())
+        self.now = patcher.start()
+        self.addCleanup(patcher.stop)
         self.alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
 
     def ask(self , email='alice@example.com' , **kwargs):
@@ -362,26 +370,74 @@ class PasswordResetTests(APITestCase):
         with mock.patch.object(default_token_generator , '_now' , return_value=datetime.now() + timedelta(days=4)):
             self.assertEqual(self.confirm().status_code , 400)
 
+    def test_disabled_passwords_stay_disabled(self):
+        self.ask()
+        self.alice.set_unusable_password()
+        self.alice.save()
+        self.assertEqual(self.ask().status_code , 200)
+        self.assertEqual(len(mail.outbox) , 1)
+        # a link that was made after disabling it
+        token = default_token_generator.make_token(self.alice)
+        self.assertEqual(self.confirm(token=token).status_code , 400)
+        self.alice.refresh_from_db()
+        self.assertFalse(self.alice.has_usable_password())
+
     def test_asking_is_limited(self):
-        # changing the case or the address of the sender doesn't help
+        # changing the case doesn't help
         emails = ('alice@example.com' , 'ALICE@example.com' , ' alice@example.com' , 'Alice@Example.com')
-        statuses = [self.ask(email , REMOTE_ADDR=f'10.0.0.{i}').status_code for i , email in enumerate(emails)]
-        self.assertEqual(statuses , [200 , 200 , 200 , 429])
+        self.assertEqual([self.ask(email).status_code for email in emails] , [200 , 200 , 200 , 429])
         self.assertEqual(self.ask('bob@example.com').status_code , 200)
+        # the owner isn't blocked by someone else who used up his own limit
+        self.assertEqual(self.ask(REMOTE_ADDR='10.0.0.1').status_code , 200)
+        self.assertEqual(len(mail.outbox) , 4)
+
+    def test_many_senders_cant_fill_an_inbox(self):
+        statuses = {self.ask(REMOTE_ADDR=f'10.0.0.{i}').status_code for i in range(12)}
+        self.assertEqual((statuses , len(mail.outbox)) , ({200} , 10))
 
     def test_failed_logins_are_limited(self):
         # a fake address in the header doesn't help
         for i in range(10):
             self.assertEqual(self.login('wrong' , HTTP_X_FORWARDED_FOR=f'10.0.0.{i}').status_code , 401)
-        self.assertEqual(self.login('StrongPass123!' , HTTP_X_FORWARDED_FOR='10.0.0.99').status_code , 429)
+        res = self.login('StrongPass123!' , HTTP_X_FORWARDED_FOR='10.0.0.99')
+        self.assertEqual(res.status_code , 429)
+        self.assertGreater(int(res['Retry-After']) , 0)
         # other accounts , and the real owner from another address , still work
         self.assertEqual(self.login('wrong' , email='bob@example.com').status_code , 401)
         self.assertEqual(self.login('StrongPass123!' , REMOTE_ADDR='10.0.0.1').status_code , 200)
+        # it works again in the next hour
+        self.now.return_value += 60 * 60
+        self.assertEqual(self.login('StrongPass123!').status_code , 200)
 
     def test_trying_many_accounts_is_limited(self):
-        with mock.patch('apps.users.throttles.AddressLoginThrottle.rate' , '3/hour'):
+        with mock.patch('apps.users.throttles.SenderLoginThrottle.limit' , 3):
             statuses = [self.login('wrong' , email=f'user{i}@example.com').status_code for i in range(4)]
         self.assertEqual(statuses , [401 , 401 , 401 , 429])
+
+    def test_guessing_from_many_addresses_is_limited(self):
+        with mock.patch('apps.users.throttles.AccountLoginThrottle.limit' , 3):
+            statuses = [self.login('wrong' , REMOTE_ADDR=f'10.0.0.{i}').status_code for i in range(4)]
+        self.assertEqual(statuses , [401 , 401 , 401 , 429])
+
+    def test_one_sender_cant_use_up_the_limit_of_the_account(self):
+        with mock.patch('apps.users.throttles.AccountLoginThrottle.limit' , 15):
+            for _ in range(30):
+                self.login('wrong')
+            self.assertEqual(self.login('StrongPass123!' , REMOTE_ADDR='10.0.0.1').status_code , 200)
+
+    def test_addresses_of_the_same_ipv6_network_are_counted_together(self):
+        for i in range(10):
+            self.login('wrong' , REMOTE_ADDR=f'2001:db8:1:1::{i}')
+        self.assertEqual(self.login('wrong' , REMOTE_ADDR='2001:db8:1:1:ffff::1').status_code , 429)
+        self.assertEqual(self.login('wrong' , REMOTE_ADDR='2001:db8:1:2::1').status_code , 401)
+        # these are ipv4 addresses , not one big network
+        for i in range(12):
+            self.assertEqual(self.login('wrong' , REMOTE_ADDR=f'::ffff:10.0.0.{i}').status_code , 401)
+
+    def test_login_works_when_the_cache_is_down(self):
+        with mock.patch('apps.users.throttles.cache.add' , side_effect=ConnectionError) , self.assertLogs('apps.users.throttles' , 'ERROR'):
+            self.assertEqual(self.login('StrongPass123!').status_code , 200)
+            self.assertEqual(self.login('wrong').status_code , 401)
 
     def test_normal_logins_are_not_limited(self):
         for _ in range(12):
@@ -391,6 +447,27 @@ class PasswordResetTests(APITestCase):
         for data in ([] , 'x' , {'email': ['x'] , 'password': 'x'} , {'email': '\ud800' , 'password': 'x'}):
             res = self.client.post('/api/auth/login/' , json.dumps(data) , content_type='application/json')
             self.assertIn(res.status_code , (400 , 401) , data)
+
+
+class SimultaneousLoginTests(TransactionTestCase):
+    def test_guessing_many_passwords_at_the_same_time(self):
+        # new ones each time , because redis keeps the old attempts
+        email = f'{uuid.uuid4().hex}@example.com'
+        address = f'2001:db8:{uuid.uuid4().hex[:4]}:{uuid.uuid4().hex[:4]}::1'
+        User.objects.create_user(username='alice' , email=email , password='StrongPass123!')
+
+        def guess():
+            return APIClient().post('/api/auth/login/' , {'email': email , 'password': 'wrong'} , REMOTE_ADDR=address).status_code
+
+        with mock.patch('apps.users.throttles.now' , return_value=time.time()):
+            self.assertEqual(sorted(run_together(guess , times=25)) , [401] * 10 + [429] * 15)
+
+
+# the same test but with the actual redis cache from settings.py
+@skipUnless(os.getenv('TEST_REDIS') , 'TEST_REDIS is not set')
+@override_settings(CACHES={'default': settings.REDIS_CACHE})
+class RedisSimultaneousLoginTests(SimultaneousLoginTests):
+    pass
 
 
 class ApiDocsTests(APITestCase):

@@ -41,6 +41,11 @@ class User(AbstractUser):
         self.email = self.email.lower()
         super().save(*args , **kwargs)
 
+    # an admin can turn off logging in with a password , so a reset shouldn't turn it back on
+    @property
+    def can_reset_password(self):
+        return self.is_active and self.has_usable_password()
+
     # adds the follow info of each user , from the point of view of the current user
     @classmethod
     def with_follow_info(cls , current_user):
