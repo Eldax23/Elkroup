@@ -159,6 +159,7 @@ class ConfirmHandoverView(SittingRequestActionView):
 
 
 # either side , so the one who confirmed by mistake can undo it too
+# rejecting what the other side confirmed becomes a dispute if it's too late to confirm it again
 @extend_schema_view(
     post=extend_schema(summary="Say that the handover didn't happen , before it's confirmed by both sides or 24 hours pass"
                        , request=None , responses=SittingRequestSerializer),
@@ -193,13 +194,16 @@ class ConfirmReturnView(SittingRequestActionView):
 
 # the stay stops here until an admin closes it
 @extend_schema_view(
-    post=extend_schema(summary='Report a problem in a stay , before its return is confirmed by both sides or 48 hours pass'
+    post=extend_schema(summary='Report a problem after the handover , before the return is confirmed by both sides or 48 hours pass'
                        , request=DisputeSerializer , responses=SittingRequestSerializer),
 )
 class DisputeView(SittingRequestActionView):
     def change(self , sitting_request):
-        if sitting_request.current_status != Status.IN_PROGRESS:
-            raise ValidationError({'detail': f"only a stay in progress can be reported , this one is {sitting_request.current_status}"})
+        current = sitting_request.current_status
+        # the pets can already be with the sitter while the handover waits for the other side
+        handed_over = current == Status.ACCEPTED and sitting_request.handed_over_at
+        if current != Status.IN_PROGRESS and not handed_over:
+            raise ValidationError({'detail': f"only a stay in progress can be reported , this one is {current}"})
         serializer = DisputeSerializer(data=self.request.data)
         serializer.is_valid(raise_exception=True)
 
