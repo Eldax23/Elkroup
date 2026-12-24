@@ -36,6 +36,10 @@ class SittingRequestAdmin(admin.ModelAdmin):
     def has_add_permission(self , request):
         return False
 
+    # only save what was edited , so it doesn't undo a confirmation or a report that was sent at the same time
+    def save_model(self , request , obj , form , change):
+        obj.save(update_fields=[*form.changed_data , 'updated_at'])
+
     @admin.action(description='Close the dispute and mark the stay as returned' , permissions=['change'])
     @transaction.atomic
     def close_disputes(self , request , queryset):
