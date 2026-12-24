@@ -11,7 +11,7 @@ from apps.sitters.models import SitterProfile
 from apps.users.models import User
 from .models import SittingRequest , today
 from .pagination import SittingRequestPagination
-from .serializers import SendSittingRequestSerializer , SittingRequestFilterSerializer , SittingRequestSerializer
+from .serializers import DisputeSerializer , SendSittingRequestSerializer , SittingRequestFilterSerializer , SittingRequestSerializer
 
 Status = SittingRequest.Status
 Side = SittingRequest.Side
@@ -120,40 +120,87 @@ class DeclineSittingRequestView(SittingRequestActionView):
 
 # the owner can cancel before or after the answer , the sitter can only cancel what he accepted
 @extend_schema_view(
-    post=extend_schema(summary='Cancel a sitting request , until the end of its start date' , request=None
+    post=extend_schema(summary='Cancel a sitting request , until the handover is confirmed' , request=None
                        , responses=SittingRequestSerializer),
 )
 class CancelSittingRequestView(SittingRequestActionView):
     def change(self , sitting_request):
         current = sitting_request.current_status
-        is_owner = sitting_request.owner_id == self.request.user.pk
+        side = sitting_request.side_of(self.request.user)
         if current not in (Status.PENDING , Status.ACCEPTED):
-            raise ValidationError({'detail': f'the request is already {current}'})
-        if current == Status.PENDING and not is_owner:
+            raise ValidationError({'detail': f"the request can't be cancelled , it's {current}"})
+        if current == Status.PENDING and side == Side.SITTER:
             raise ValidationError({'detail': 'decline the request instead of cancelling it'})
-        if sitting_request.start_date < today():
-            raise ValidationError({'detail': 'the stay already started'})
+        # the pets could be with the sitter , so he still needs their care sheet
+        if sitting_request.handed_over_at:
+            raise ValidationError({'detail': 'the handover was confirmed , reject it first if it didn\'t happen'})
 
         sitting_request.status = Status.CANCELLED
-        sitting_request.cancelled_by = Side.OWNER if is_owner else Side.SITTER
+        sitting_request.cancelled_by = side
 
 
-# cancelling only works until the start date , after that the owner can end the stay
-# it frees the remaining nights , and the sitter can't see the care sheet anymore
+# each side confirms that the sitter took the pets , the stay starts after both do it
+# or 24 hours after the first one , if the other doesn't reject it
 @extend_schema_view(
-    post=extend_schema(summary='End a stay early , after your pets are back home' , request=None
+    post=extend_schema(summary='Confirm that the pets were handed over to the sitter , from the start date' , request=None
                        , responses=SittingRequestSerializer),
 )
-class EndSittingRequestView(SittingRequestActionView):
+class ConfirmHandoverView(SittingRequestActionView):
     def change(self , sitting_request):
-        if sitting_request.owner_id != self.request.user.pk:
-            raise PermissionDenied('only the owner can end the stay')
-        if sitting_request.status != Status.ACCEPTED:
-            raise ValidationError({'detail': f"the request is {sitting_request.current_status} , only accepted ones can be ended"})
-        if sitting_request.start_date >= today():
-            raise ValidationError({'detail': 'cancel the request instead of ending it'})
-        if sitting_request.end_date < today():
-            raise ValidationError({'detail': 'the stay is already over'})
+        side = sitting_request.side_of(self.request.user)
+        if sitting_request.current_status != Status.ACCEPTED:
+            raise ValidationError({'detail': f"the handover can't be confirmed , the request is {sitting_request.current_status}"})
+        if sitting_request.start_date > today():
+            raise ValidationError({'detail': "the stay didn't start yet"})
+        if sitting_request.confirmed_handover(side):
+            raise ValidationError({'detail': 'you already confirmed it'})
 
-        sitting_request.status = Status.ENDED
-        sitting_request.ended_on = today()
+        sitting_request.confirm_handover(side)
+
+
+# either side , so the one who confirmed by mistake can undo it too
+@extend_schema_view(
+    post=extend_schema(summary="Say that the handover didn't happen , before it's confirmed by both sides or 24 hours pass"
+                       , request=None , responses=SittingRequestSerializer),
+)
+class RejectHandoverView(SittingRequestActionView):
+    def change(self , sitting_request):
+        if sitting_request.current_status != Status.ACCEPTED or not sitting_request.handed_over_at:
+            raise ValidationError({'detail': 'there is no handover waiting for a confirmation'})
+
+        sitting_request.reject_handover(sitting_request.side_of(self.request.user))
+
+
+# can be before the last day or after it
+# when the owner confirms , the nights are free again and the sitter can't see the care sheet anymore
+@extend_schema_view(
+    post=extend_schema(summary='Confirm that the pets are back home , the stay is over after both sides do it or 48 hours pass'
+                       , request=None , responses=SittingRequestSerializer),
+)
+class ConfirmReturnView(SittingRequestActionView):
+    def change(self , sitting_request):
+        current = sitting_request.current_status
+        # the pets can come back while the handover still waits for the other side
+        handed_over = current == Status.ACCEPTED and sitting_request.handed_over_at
+        if current not in (Status.IN_PROGRESS , Status.DISPUTED) and not handed_over:
+            raise ValidationError({'detail': f"the return can't be confirmed , the request is {current}"})
+        side = sitting_request.side_of(self.request.user)
+        if sitting_request.confirmed_return(side):
+            raise ValidationError({'detail': 'you already confirmed it'})
+
+        sitting_request.confirm_return(side)
+
+
+# the stay stops here until an admin closes it
+@extend_schema_view(
+    post=extend_schema(summary='Report a problem in a stay , before its return is confirmed by both sides or 48 hours pass'
+                       , request=DisputeSerializer , responses=SittingRequestSerializer),
+)
+class DisputeView(SittingRequestActionView):
+    def change(self , sitting_request):
+        if sitting_request.current_status != Status.IN_PROGRESS:
+            raise ValidationError({'detail': f"only a stay in progress can be reported , this one is {sitting_request.current_status}"})
+        serializer = DisputeSerializer(data=self.request.data)
+        serializer.is_valid(raise_exception=True)
+
+        sitting_request.dispute(sitting_request.side_of(self.request.user) , serializer.validated_data['reason'])

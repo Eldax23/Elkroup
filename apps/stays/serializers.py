@@ -29,7 +29,10 @@ class SittingRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = SittingRequest
         fields = ('id' , 'owner' , 'sitter' , 'pets' , 'start_date' , 'end_date' , 'nights' , 'message'
-                  , 'nightly_price' , 'total_price' , 'status' , 'cancelled_by' , 'ended_on' , 'created_at' , 'updated_at')
+                  , 'nightly_price' , 'total_price' , 'status' , 'cancelled_by'
+                  , 'owner_confirmed_handover_at' , 'sitter_confirmed_handover_at' , 'handed_over_at'
+                  , 'owner_confirmed_return_at' , 'sitter_confirmed_return_at' , 'returned_at'
+                  , 'disputed_by' , 'disputed_at' , 'dispute_reason' , 'created_at' , 'updated_at')
         read_only_fields = fields
 
     @extend_schema_field(serializers.ChoiceField(choices=SittingRequest.Status.choices))
@@ -88,7 +91,9 @@ class SendSittingRequestSerializer(serializers.Serializer):
         if SittingRequest.already_booked(pets , *dates):
             raise serializers.ValidationError({'pets': ['one of your pets is already booked on these dates']})
         # the owner can ask many sitters at the same time , but not the same one twice
-        if SittingRequest.objects.filter(sitter=profile.user , pets__in=pets).overlapping(*dates).active().exists():
+        # active includes the stays that the owner already confirmed their return , but these can be booked again
+        sent = SittingRequest.objects.filter(sitter=profile.user , pets__in=pets , owner_confirmed_return_at=None)
+        if sent.overlapping(*dates).active().exists():
             raise serializers.ValidationError('you already sent this sitter a request on these dates')
         return data
 
@@ -102,6 +107,10 @@ class SendSittingRequestSerializer(serializers.Serializer):
         )
         sitting_request.add_pets(pets)
         return sitting_request
+
+
+class DisputeSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=2000 , help_text='what happened , for the admin and the other side')
 
 
 # the filters in the url of the requests list

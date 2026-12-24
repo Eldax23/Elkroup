@@ -53,7 +53,7 @@ class PetDetailView(generics.RetrieveUpdateDestroyAPIView):
         # wait for the photos that are being uploaded , so they get deleted too
         pet = get_object_or_404(Pet.objects.select_for_update() , pk=instance.pk)
         if SittingRequest.objects.filter(pets=pet).active().exists():
-            raise serializers.ValidationError({'detail': 'this pet has a sitting request , cancel it first'})
+            raise serializers.ValidationError({'detail': 'this pet has an active sitting request'})
         pet.delete()
 
 

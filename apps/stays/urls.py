@@ -7,5 +7,8 @@ urlpatterns = [
     path('sitting-requests/<int:pk>/accept/' , views.AcceptSittingRequestView.as_view() , name='accept-sitting-request'),
     path('sitting-requests/<int:pk>/decline/' , views.DeclineSittingRequestView.as_view() , name='decline-sitting-request'),
     path('sitting-requests/<int:pk>/cancel/' , views.CancelSittingRequestView.as_view() , name='cancel-sitting-request'),
-    path('sitting-requests/<int:pk>/end/' , views.EndSittingRequestView.as_view() , name='end-sitting-request'),
+    path('sitting-requests/<int:pk>/handover/confirm/' , views.ConfirmHandoverView.as_view() , name='confirm-handover'),
+    path('sitting-requests/<int:pk>/handover/reject/' , views.RejectHandoverView.as_view() , name='reject-handover'),
+    path('sitting-requests/<int:pk>/return/confirm/' , views.ConfirmReturnView.as_view() , name='confirm-return'),
+    path('sitting-requests/<int:pk>/dispute/' , views.DisputeView.as_view() , name='dispute-sitting-request'),
 ]

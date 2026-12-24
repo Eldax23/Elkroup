@@ -10,8 +10,12 @@ from .models import SittingRequest
 # the other person can't wait for somebody who isn't here anymore
 @receiver(pre_delete , sender=User)
 def cancel_active_requests(instance , **kwargs):
+    # if a side already confirmed the return or reported a problem , it finishes normally
+    active = SittingRequest.objects.active().exclude(status=SittingRequest.Status.DISPUTED).filter(
+        owner_confirmed_return_at=None , sitter_confirmed_return_at=None
+    )
     for side in SittingRequest.Side:
-        SittingRequest.objects.filter(**{side.value: instance}).active().update(
+        active.filter(**{side.value: instance}).update(
             status=SittingRequest.Status.CANCELLED , cancelled_by=side , updated_at=timezone.now()
         )
 

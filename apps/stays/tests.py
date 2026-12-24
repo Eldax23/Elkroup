@@ -1,17 +1,19 @@
 from datetime import datetime , timedelta , timezone
+from itertools import product
 from unittest import mock
 
 from django.core.management import call_command
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import Client , TransactionTestCase
+from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient , APITestCase
 
 from apps.pets.models import CareSheet , Pet
 from apps.sitters.models import SitterProfile
 from apps.users.models import User
 from config.testing import run_together
-from .models import SittingRequest , today
+from .models import BookedPet , SittingRequest , today
 
 URL = '/api/sitting-requests/'
 
@@ -62,7 +64,7 @@ class SendRequestTests(SittingRequestTestCase):
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get(URL).status_code , 401)
         self.assertEqual(self.send().status_code , 401)
-        for action in ('accept' , 'decline' , 'cancel' , 'end'):
+        for action in ('accept' , 'decline' , 'cancel' , 'handover/confirm' , 'handover/reject' , 'return/confirm' , 'dispute'):
             self.assertEqual(self.client.post(f'{URL}1/{action}/').status_code , 401)
 
     def test_send(self):
@@ -140,7 +142,7 @@ class ReadRequestTests(SittingRequestTestCase):
             self.client.force_authenticate(user)
             self.assertEqual(self.client.get(f'{URL}{sitting_request.pk}/').status_code , status)
         self.assertEqual(self.client.get(URL).data['results'] , [])
-        for action in ('accept' , 'decline' , 'cancel' , 'end'):
+        for action in ('accept' , 'decline' , 'cancel' , 'handover/confirm' , 'handover/reject' , 'return/confirm' , 'dispute'):
             self.assertEqual(self.act(bob , sitting_request , action).status_code , 404)
 
     def test_filters(self):
@@ -225,36 +227,194 @@ class AnswerRequestTests(SittingRequestTestCase):
             res = self.act(user , create_request(self.alice , self.sara , [self.cat] , 0 , 2 , status=status) , 'cancel')
             self.assertEqual((res.data['status'] , res.data['cancelled_by']) , ('cancelled' , side))
 
-        started = create_request(self.alice , self.sara , [self.cat] , -1 , 2 , status='accepted')
-        self.assertEqual(self.act(self.alice , started , 'cancel').status_code , 400)
+        # the day after the start date is the last chance , then it's missed
+        for start , code in ((-1 , 200) , (-2 , 400)):
+            late = create_request(self.alice , self.sara , [self.cat] , start , 2 , status='accepted')
+            self.assertEqual(self.act(self.alice , late , 'cancel').status_code , code)
 
-    def test_end_early(self):
-        omar = create_sitter('omar')
-        CareSheet.objects.create(pet=self.cat)
-        stay = create_request(self.alice , self.sara , [self.cat] , -1 , 58 , status='accepted')
-        later = create_request(self.alice , omar , [self.cat] , 0 , 5)
-        care_sheet = f'/api/pets/{self.cat.pk}/care-sheet/'
-        self.assertEqual(self.act(omar , later , 'accept').status_code , 400)
-        self.assertEqual(self.act(self.sara , stay , 'end').status_code , 403)
-        self.assertEqual(self.client.get(care_sheet).status_code , 200)
 
-        res = self.act(self.alice , stay , 'end')
-        self.assertEqual((res.status_code , res.data['status'] , res.data['ended_on']) , (200 , 'ended' , str(today())))
-        self.assertEqual((res.data['end_date'] , res.data['total_price']) , (str(day(58)) , 200))
-        self.assertEqual(self.act(self.alice , stay , 'end').status_code , 400)
+HOUR = timedelta(hours=1)
 
-        # the care sheet is private again , and the nights are free for the pet and the sitter
+
+class StayTests(SittingRequestTestCase):
+    def setUp(self):
+        super().setUp()
+        self.stay = create_request(self.alice , self.sara , [self.cat] , 0 , 3 , status='accepted')
+
+    def act(self , user , action , data=None):
+        self.client.force_authenticate(user)
+        return self.client.post(f'{URL}{self.stay.pk}/{action}/' , data , format='json')
+
+    # as if everything until now happened this long ago
+    def wait(self , time):
+        self.stay.refresh_from_db()
+        for field in ('owner_confirmed_handover_at' , 'sitter_confirmed_handover_at' , 'handed_over_at'
+                      , 'owner_confirmed_return_at' , 'sitter_confirmed_return_at' , 'returned_at'):
+            if getattr(self.stay , field):
+                setattr(self.stay , field , getattr(self.stay , field) - time)
+        self.stay.save()
+
+    def start(self):
+        self.act(self.alice , 'handover/confirm')
+        self.assertEqual(self.act(self.sara , 'handover/confirm').data['status'] , 'in_progress')
+
+    def can_see_care_sheet(self):
         self.client.force_authenticate(self.sara)
-        self.assertEqual(self.client.get(care_sheet).status_code , 403)
-        self.assertEqual(SittingRequest.busiest_night(self.sara , day(0) , day(58)) , 0)
-        self.assertEqual(self.act(omar , later , 'accept').status_code , 200)
+        return self.client.get(f'/api/pets/{self.cat.pk}/care-sheet/').status_code == 200
 
-    def test_only_a_running_stay_can_be_ended(self):
-        for status , start , end , code in (('accepted' , 1 , 3 , 400) , ('accepted' , 0 , 3 , 400) , ('accepted' , -3 , -1 , 400)
-                                            , ('pending' , -1 , 3 , 400) , ('declined' , -1 , 3 , 400) , ('cancelled' , -1 , 3 , 400)
-                                            , ('accepted' , -3 , 0 , 200) , ('accepted' , -1 , 3 , 200)):
-            stay = create_request(self.alice , self.sara , [self.cat] , start , end , status=status)
-            self.assertEqual(self.act(self.alice , stay , 'end').status_code , code , (status , start , end))
+    def test_handover_and_return(self):
+        for user in (self.alice , self.sara):
+            self.assertEqual(self.act(user , 'return/confirm').status_code , 400)
+        res = self.act(self.sara , 'handover/confirm')
+        self.assertEqual((res.status_code , res.data['status']) , (200 , 'accepted'))
+        self.assertIsNone(res.data['owner_confirmed_handover_at'])
+        self.assertEqual(self.act(self.sara , 'handover/confirm').status_code , 400)
+        self.assertEqual(self.act(self.alice , 'handover/confirm').data['status'] , 'in_progress')
+        for action in ('handover/confirm' , 'handover/reject' , 'cancel'):
+            self.assertEqual(self.act(self.alice , action).status_code , 400 , action)
+
+        self.assertEqual(self.act(self.sara , 'return/confirm').data['status'] , 'in_progress')
+        self.assertEqual(self.act(self.sara , 'return/confirm').status_code , 400)
+        self.assertEqual(self.act(self.alice , 'return/confirm').data['status'] , 'returned')
+        for action in ('return/confirm' , 'dispute' , 'cancel' , 'handover/confirm'):
+            self.assertEqual(self.act(self.alice , action , {'reason': 'x'}).status_code , 400 , action)
+
+    def test_one_side_is_enough_after_some_time(self):
+        self.act(self.sara , 'handover/confirm')
+        self.wait(23 * HOUR)
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'accepted')
+        self.wait(1 * HOUR)
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'in_progress')
+        self.assertEqual(self.act(self.alice , 'handover/reject').status_code , 400)
+
+        self.act(self.sara , 'return/confirm')
+        self.wait(47 * HOUR)
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'in_progress')
+        self.wait(1 * HOUR)
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'returned')
+        self.assertEqual(self.act(self.alice , 'dispute' , {'reason': 'late'}).status_code , 400)
+
+    def test_handover_starts_on_the_first_day(self):
+        SittingRequest.objects.update(start_date=day(1))
+        self.assertEqual(self.act(self.sara , 'handover/confirm').status_code , 400)
+        pending = create_request(self.alice , self.sara , [create_pet(self.alice)] , 0 , 3)
+        self.stay = pending
+        self.assertEqual(self.act(self.sara , 'handover/confirm').status_code , 400)
+
+    def test_reject_a_handover(self):
+        self.assertEqual(self.act(self.alice , 'handover/reject').status_code , 400)
+        for user in (self.alice , self.sara):
+            self.act(self.sara , 'handover/confirm')
+            # the sitter could have the pets , so it can't be cancelled without rejecting it
+            self.assertEqual(self.act(self.alice , 'cancel').status_code , 400)
+            res = self.act(user , 'handover/reject')
+            self.assertEqual((res.data['status'] , res.data['handed_over_at'] , res.data['sitter_confirmed_handover_at'])
+                             , ('accepted' , None , None))
+        self.assertEqual(self.act(self.alice , 'cancel').data['status'] , 'cancelled')
+
+    def test_missed(self):
+        SittingRequest.objects.update(start_date=day(-1))
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'accepted')
+        SittingRequest.objects.update(start_date=day(-2))
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'missed')
+        for action in ('handover/confirm' , 'return/confirm' , 'cancel' , 'dispute'):
+            self.assertEqual(self.act(self.alice , action , {'reason': 'x'}).status_code , 400 , action)
+        self.assertFalse(self.can_see_care_sheet())
+        self.assertFalse(SittingRequest.already_booked([self.cat] , day(0) , day(3)))
+
+    def test_returning_before_the_other_side_confirmed_the_handover(self):
+        # confirming the return also confirms the handover
+        self.act(self.sara , 'handover/confirm')
+        res = self.act(self.alice , 'return/confirm')
+        self.assertEqual(res.data['status'] , 'in_progress')
+        self.assertIsNotNone(res.data['owner_confirmed_handover_at'])
+        self.assertEqual(self.act(self.sara , 'return/confirm').data['status'] , 'returned')
+
+    def test_rejecting_a_handover_after_the_return(self):
+        self.act(self.alice , 'handover/confirm')
+        self.act(self.alice , 'return/confirm')
+        # the nights are free , so it can't become an accepted stay again
+        res = self.act(self.sara , 'handover/reject')
+        self.assertEqual((res.data['status'] , res.data['cancelled_by'] , res.data['returned_at']) , ('cancelled' , 'sitter' , None))
+
+    def test_nights_and_care_sheet_are_free_when_the_owner_confirms(self):
+        omar = create_sitter('omar')
+        later = create_request(self.alice , omar , [self.cat] , 1 , 5)
+        self.start()
+
+        def accept_later():
+            self.client.force_authenticate(omar)
+            return self.client.post(f'{URL}{later.pk}/accept/').status_code
+
+        # the sitter isn't enough
+        self.act(self.sara , 'return/confirm')
+        self.assertEqual((self.can_see_care_sheet() , accept_later()) , (True , 400))
+        self.act(self.alice , 'return/confirm')
+        self.assertEqual((self.can_see_care_sheet() , accept_later()) , (False , 200))
+
+    def test_owner_doesnt_wait_for_the_sitter(self):
+        self.start()
+        self.assertEqual(self.act(self.alice , 'return/confirm').data['status'] , 'in_progress')
+        self.assertFalse(self.can_see_care_sheet())
+        self.assertEqual(SittingRequest.busiest_night(self.sara , day(0) , day(3)) , 0)
+        # the same sitter can be asked again
+        self.client.force_authenticate(self.alice)
+        self.assertEqual(self.send(start_date=day(1)).status_code , 201)
+
+    def test_late_return(self):
+        self.start()
+        SittingRequest.objects.update(start_date=day(-9) , end_date=day(-5))
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['status'] , 'in_progress')
+        self.assertTrue(self.can_see_care_sheet())
+        self.client.force_authenticate(self.alice)
+        self.assertEqual(self.client.delete(f'/api/pets/{self.cat.pk}/').status_code , 400)
+
+    def test_dispute(self):
+        self.assertEqual(self.act(self.alice , 'dispute' , {'reason': 'x'}).status_code , 400)
+        self.start()
+        self.act(self.sara , 'return/confirm')
+        for data in ({} , {'reason': ' '} , {'reason': 'x' * 2001}):
+            self.assertEqual(self.act(self.alice , 'dispute' , data).status_code , 400)
+        res = self.act(self.alice , 'dispute' , {'reason': 'he is hurt'})
+        self.assertEqual((res.data['status'] , res.data['disputed_by'] , res.data['dispute_reason'] , res.data['returned_at'])
+                         , ('disputed' , 'owner' , 'he is hurt' , None))
+        # time doesn't close it , and it can't be reported twice
+        self.wait(100 * HOUR)
+        self.assertEqual(self.act(self.sara , 'dispute' , {'reason': 'x'}).status_code , 400)
+        self.assertTrue(self.can_see_care_sheet())
+        # the owner can still say that the pet is back
+        self.assertEqual(self.act(self.alice , 'return/confirm').data['status'] , 'disputed')
+        self.assertFalse(self.can_see_care_sheet())
+
+    def test_only_an_admin_closes_a_dispute(self):
+        self.start()
+        self.act(self.alice , 'dispute' , {'reason': 'he is hurt'})
+        other = create_request(self.alice , self.sara , [self.cat] , 5 , 6 , status='accepted')
+        admin = create_user('admin' , is_staff=True , is_superuser=True)
+        client = Client()
+        client.force_login(admin)
+        url = '/admin/stays/sittingrequest/'
+        self.assertContains(client.get(url) , 'disputed')
+        self.assertContains(client.get(f'{url}{self.stay.pk}/change/') , 'he is hurt')
+        client.post(url , {'action': 'close_disputes' , '_selected_action': [self.stay.pk , other.pk]})
+        self.assertEqual([request.current_status for request in SittingRequest.objects.order_by('pk')] , ['returned' , 'accepted'])
+        self.assertContains(client.get(f'{url}{self.stay.pk}/history/') , 'closed the dispute')
+        self.assertEqual(self.client.get(f'{URL}{self.stay.pk}/').data['dispute_reason'] , 'he is hurt')
+
+    # the statuses are calculated in python and in the database , so they have to agree
+    def test_statuses_are_the_same_in_the_filter(self):
+        SittingRequest.objects.all().delete()
+        now = django_timezone.now()
+        times = (None , now - HOUR , now + HOUR)
+        for status , start , handed_over , returned in product(
+            ('pending' , 'accepted' , 'declined' , 'cancelled' , 'disputed') , (-3 , -2 , -1 , 0 , 1) , times , times
+        ):
+            create_request(self.alice , self.sara , [] , start , 5 , status=status , handed_over_at=handed_over , returned_at=returned)
+        stays = list(SittingRequest.objects.all())
+        for status in SittingRequest.Status:
+            expected = {stay.pk for stay in stays if stay.current_status == status}
+            self.assertTrue(expected , status)
+            self.assertEqual({stay.pk for stay in SittingRequest.objects.with_status(status)} , expected , status)
 
 
 class PetAccessTests(SittingRequestTestCase):
@@ -262,7 +422,7 @@ class PetAccessTests(SittingRequestTestCase):
         CareSheet.objects.create(pet=self.cat , food='twice a day')
         url = f'/api/pets/{self.cat.pk}/care-sheet/'
         for status , start , end , code in (('pending' , 1 , 3 , 403) , ('declined' , 1 , 3 , 403) , ('cancelled' , 1 , 3 , 403)
-                                            , ('accepted' , -3 , -1 , 403) , ('accepted' , -3 , 0 , 200) , ('accepted' , 1 , 3 , 200)):
+                                            , ('accepted' , -3 , -1 , 403) , ('accepted' , -1 , 3 , 200) , ('accepted' , 1 , 3 , 200)):
             SittingRequest.objects.all().delete()
             create_request(self.alice , self.sara , [self.cat] , start , end , status=status)
             self.client.force_authenticate(self.sara)
@@ -290,11 +450,17 @@ class PetAccessTests(SittingRequestTestCase):
 class HistoryTests(SittingRequestTestCase):
     def test_deleting_an_account_keeps_the_history_of_the_other_person(self):
         statuses = {}
-        for status , start , end , expected in (('accepted' , -5 , -2 , 'accepted') , ('ended' , -5 , 3 , 'ended')
-                                                , ('declined' , 1 , 3 , 'declined') , ('pending' , -2 , 3 , 'expired')
-                                                , ('pending' , 1 , 3 , 'cancelled') , ('accepted' , 1 , 3 , 'cancelled')
-                                                , ('accepted' , -1 , 3 , 'cancelled')):
-            statuses[create_request(self.alice , self.sara , [self.cat] , start , end , status=status).pk] = expected
+        now = django_timezone.now()
+        started = {'handed_over_at': now - 50 * HOUR}
+        waiting = {**started , 'sitter_confirmed_return_at': now , 'returned_at': now + HOUR}
+        for status , start , end , times , expected in (
+            ('accepted' , -5 , -2 , {**started , 'returned_at': now - HOUR} , 'returned') , ('accepted' , -5 , -2 , {} , 'missed')
+            , ('declined' , 1 , 3 , {} , 'declined') , ('pending' , -2 , 3 , {} , 'expired') , ('pending' , 1 , 3 , {} , 'cancelled')
+            , ('accepted' , 1 , 3 , {} , 'cancelled') , ('accepted' , -2 , 3 , started , 'cancelled')
+            , ('accepted' , -2 , 3 , waiting , 'in_progress') , ('disputed' , -2 , 3 , started , 'disputed')
+        ):
+            stay = create_request(self.alice , self.sara , [self.cat] , start , end , status=status , **times)
+            statuses[stay.pk] = expected
         self.alice.delete()
 
         self.client.force_authenticate(self.sara)
@@ -305,7 +471,7 @@ class HistoryTests(SittingRequestTestCase):
             self.assertEqual(stay['pets'] , [{'id': None , 'name': 'Mishmish' , 'species': 'cat'}])
             self.assertEqual(stay['cancelled_by'] , 'owner' if stay['status'] == 'cancelled' else None)
             # nothing can be done with it anymore
-            for action in ('accept' , 'decline' , 'cancel'):
+            for action in ('accept' , 'decline' , 'cancel' , 'handover/confirm'):
                 self.assertEqual(self.act(self.sara , SittingRequest(pk=stay['id']) , action).status_code , 400)
 
     def test_deleting_the_sitter_frees_the_pet(self):
@@ -343,15 +509,15 @@ class HistoryTests(SittingRequestTestCase):
         client.force_login(User.objects.get(pk=self.sara.pk))
         url = f'/admin/stays/sittingrequest/{stay.pk}/change/'
         self.assertContains(client.get(url) , 'Mishmish')
-        data = {'start_date': day(-5) , 'end_date': day(-2) , 'nightly_price': 100 , 'total_price': 250 , 'status': 'accepted'}
+        data = {'start_date': day(-5) , 'end_date': day(-2) , 'nightly_price': 100 , 'total_price': 250}
         inline = {'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
         self.assertEqual(client.post(url , {**data , **inline}).status_code , 302)
         stay.refresh_from_db()
         self.assertEqual((stay.total_price , stay.owner , stay.booked_pets.count()) , (250 , None , 1))
 
 
-# the pets of the old requests are moved to the new table
-class MovePetsMigrationTests(TransactionTestCase):
+# the requests that were sent before a change to the tables
+class MigrationTests(TransactionTestCase):
     def migrate(self , name):
         executor = MigrationExecutor(connection)
         executor.migrate([('stays' , name)])
@@ -368,13 +534,27 @@ class MovePetsMigrationTests(TransactionTestCase):
         stay.pets.set([cat.pk , dog.pk])
 
         self.migrate('0002_keep_history')
-        booked = SittingRequest.objects.get(pk=stay.pk).booked_pets.all()
+        booked = BookedPet.objects.filter(sitting_request=stay.pk)
         self.assertEqual([(pet.pet_id , pet.name , pet.species) for pet in booked]
                          , [(cat.pk , 'Mishmish' , 'cat') , (dog.pk , 'Rex' , 'dog')])
 
         # and back again
         old = self.migrate('0001_initial').get_model('stays' , 'SittingRequest')
         self.assertEqual(set(old.objects.get(pk=stay.pk).pets.values_list('pk' , flat=True)) , {cat.pk , dog.pk})
+
+    def test_old_stays_arent_missed(self):
+        self.addCleanup(call_command , 'migrate' , 'stays' , verbosity=0)
+        alice , sara = create_user('alice') , create_sitter('sara')
+        old = self.migrate('0002_keep_history').get_model('stays' , 'SittingRequest')
+        expected = {}
+        for status , start , end , ended_on , new in (('accepted' , -9 , -5 , None , 'returned') , ('ended' , -9 , 5 , day(-3) , 'returned')
+                                                      , ('accepted' , -9 , 5 , None , 'in_progress') , ('accepted' , 1 , 5 , None , 'accepted')
+                                                      , ('declined' , -9 , -5 , None , 'declined')):
+            stay = old.objects.create(owner_id=alice.pk , sitter_id=sara.pk , start_date=day(start) , end_date=day(end)
+                                      , nightly_price=1 , total_price=1 , status=status , ended_on=ended_on)
+            expected[stay.pk] = new
+        self.migrate('0003_handover_and_return')
+        self.assertEqual({stay.pk: stay.current_status for stay in SittingRequest.objects.all()} , expected)
 
 
 class SimultaneousRequestTests(TransactionTestCase):
@@ -423,3 +603,17 @@ class SimultaneousRequestTests(TransactionTestCase):
             return client.post(f'{URL}{sitting_request.pk}/{action}/').status_code
 
         self.assertEqual(sorted(run_together(run , times=2)) , [200 , 400])
+
+    def test_both_sides_confirming_at_the_same_time(self):
+        stay = create_request(self.alice , self.sara , [create_pet(self.alice)] , 0 , 3 , status='accepted')
+        for action , status in (('handover' , 'in_progress') , ('return' , 'returned')):
+            users = [self.alice , self.sara]
+
+            def run():
+                client = APIClient()
+                client.force_authenticate(users.pop())
+                return client.post(f'{URL}{stay.pk}/{action}/confirm/').status_code
+
+            self.assertEqual(run_together(run , times=2) , [200 , 200])
+            stay.refresh_from_db()
+            self.assertEqual(stay.current_status , status)
