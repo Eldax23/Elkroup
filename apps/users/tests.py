@@ -369,6 +369,29 @@ class PasswordResetTests(APITestCase):
         self.assertEqual(statuses , [200 , 200 , 200 , 429])
         self.assertEqual(self.ask('bob@example.com').status_code , 200)
 
+    def test_failed_logins_are_limited(self):
+        # a fake address in the header doesn't help
+        for i in range(10):
+            self.assertEqual(self.login('wrong' , HTTP_X_FORWARDED_FOR=f'10.0.0.{i}').status_code , 401)
+        self.assertEqual(self.login('StrongPass123!' , HTTP_X_FORWARDED_FOR='10.0.0.99').status_code , 429)
+        # other accounts , and the real owner from another address , still work
+        self.assertEqual(self.login('wrong' , email='bob@example.com').status_code , 401)
+        self.assertEqual(self.login('StrongPass123!' , REMOTE_ADDR='10.0.0.1').status_code , 200)
+
+    def test_trying_many_accounts_is_limited(self):
+        with mock.patch('apps.users.throttles.AddressLoginThrottle.rate' , '3/hour'):
+            statuses = [self.login('wrong' , email=f'user{i}@example.com').status_code for i in range(4)]
+        self.assertEqual(statuses , [401 , 401 , 401 , 429])
+
+    def test_normal_logins_are_not_limited(self):
+        for _ in range(12):
+            self.assertEqual(self.login('StrongPass123!').status_code , 200)
+
+    def test_broken_login_requests(self):
+        for data in ([] , 'x' , {'email': ['x'] , 'password': 'x'} , {'email': '\ud800' , 'password': 'x'}):
+            res = self.client.post('/api/auth/login/' , json.dumps(data) , content_type='application/json')
+            self.assertIn(res.status_code , (400 , 401) , data)
+
 
 class ApiDocsTests(APITestCase):
     def test_docs_are_open_to_everyone(self):
