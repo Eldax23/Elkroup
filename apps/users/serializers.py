@@ -1,6 +1,10 @@
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.http import urlsafe_base64_decode
 from rest_framework import serializers
 from rest_framework.validators import UniqueValidator
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from django.contrib.auth.password_validation import validate_password
 from config.images import clean_photo
 from config.serializers import ValidateAgainMixin
@@ -28,9 +32,18 @@ class RegisterSerializer(ValidateAgainMixin , serializers.ModelSerializer):
 
     
 
-class VerifyEmailSerializer(serializers.Serializer):
+# the same checks as any other endpoint , so a refresh token stops working after the password changes
+class RefreshSerializer(TokenRefreshSerializer):
+    def validate(self , data):
+        JWTAuthentication().get_user(self.token_class(data['refresh']))
+        return super().validate(data)
+
+
+# the base of the links that are sent by email
+class EmailLinkSerializer(serializers.Serializer):
     uid = serializers.CharField()
     token = serializers.CharField()
+    token_generator = None
 
     def validate(self , data):
         try:
@@ -40,10 +53,34 @@ class VerifyEmailSerializer(serializers.Serializer):
             user = None
 
         # the same error for everything , so it doesn't tell which users exist
-        if user is None or not email_verification_token.check_token(user , data['token']):
+        if user is None or not self.token_generator.check_token(user , data['token']):
             raise serializers.ValidationError('the link is invalid or expired')
 
         data['user'] = user
+        return data
+
+
+class VerifyEmailSerializer(EmailLinkSerializer):
+    token_generator = email_verification_token
+
+
+class PasswordResetSerializer(serializers.Serializer):
+    email = LowercaseEmailField(max_length=254)
+
+
+class PasswordResetConfirmSerializer(EmailLinkSerializer):
+    token_generator = default_token_generator
+    password = serializers.CharField(write_only=True , max_length=128)
+
+    def validate(self , data):
+        data = super().validate(data)
+        if not data['user'].is_active:
+            raise serializers.ValidationError('the link is invalid or expired')
+        try:
+            # it can't be similar to the username or the email
+            validate_password(data['password'] , data['user'])
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({'password': error.messages})
         return data
 
 

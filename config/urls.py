@@ -24,8 +24,9 @@ from drf_spectacular.views import SpectacularAPIView , SpectacularSwaggerView
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('chat-test/', TemplateView.as_view(template_name='chat_tester.html'), name='chat-test'),
-    # opened from the link in the email , until the frontend has its own page
+    # opened from the links in the emails , until the frontend has its own pages
     path('verify-email', TemplateView.as_view(template_name='verify_email.html'), name='verify-email-page'),
+    path('reset-password', TemplateView.as_view(template_name='reset_password.html'), name='reset-password-page'),
     # the api docs
     path('api/schema/' , SpectacularAPIView.as_view() , name='schema'),
     path('api/docs/' , SpectacularSwaggerView.as_view(url_name='schema') , name='docs'),

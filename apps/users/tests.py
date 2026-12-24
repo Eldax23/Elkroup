@@ -278,6 +278,98 @@ class EmailVerificationTests(APITestCase):
         self.assertNotIn('evil.com' , mail.outbox[0].body)
 
 
+class PasswordResetTests(APITestCase):
+    URL = '/api/auth/password-reset/'
+    NEW = 'AnotherPass456!'
+
+    def setUp(self):
+        # the limits are saved in the cache
+        cache.clear()
+        self.alice = User.objects.create_user(username='alice' , email='alice@example.com' , password='StrongPass123!')
+
+    def ask(self , email='alice@example.com' , **kwargs):
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(self.URL , {'email': email} , **kwargs)
+
+    def link(self):
+        query = parse_qs(urlparse(re.search(r'http\S+' , mail.outbox[-1].body).group()).query)
+        return {'uid': query['uid'][0] , 'token': query['token'][0]}
+
+    def confirm(self , password=NEW , **data):
+        return self.client.post(f'{self.URL}confirm/' , {**self.link() , 'password': password , **data})
+
+    def login(self , password , email='alice@example.com' , **kwargs):
+        return self.client.post('/api/auth/login/' , {'email': email , 'password': password} , **kwargs)
+
+    def test_reset(self):
+        self.assertEqual(self.ask('Alice@Example.com').status_code , 200)
+        self.assertEqual(mail.outbox[0].to , ['alice@example.com'])
+        self.assertEqual(self.confirm().status_code , 200)
+        self.assertEqual(self.login('StrongPass123!').status_code , 401)
+        self.assertEqual(self.login(self.NEW).status_code , 200)
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.email_verified)
+        # it only works once
+        self.assertEqual(self.confirm('ThirdPass789!').status_code , 400)
+
+    def test_link_opens_a_page(self):
+        self.ask()
+        link = re.search(r'http\S+' , mail.outbox[0].body).group()
+        self.assertContains(self.client.get(link.replace('http://localhost:8000' , '')) , 'Choose a new password')
+
+    def test_same_answer_without_an_account(self):
+        User.objects.create_user(username='banned' , email='banned@example.com' , password='StrongPass123!' , is_active=False)
+        answer = self.ask()
+        for email in ('ghost@example.com' , 'banned@example.com'):
+            res = self.ask(email)
+            self.assertEqual((res.status_code , res.data) , (answer.status_code , answer.data) , email)
+        self.assertEqual(len(mail.outbox) , 1)
+        self.assertEqual(self.ask('not an email').status_code , 400)
+
+    def test_old_tokens_stop_working(self):
+        old = self.login('StrongPass123!').data
+        self.ask()
+        self.confirm()
+        self.assertEqual(self.client.post('/api/auth/refresh/' , {'refresh': old['refresh']}).status_code , 401)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {old['access']}")
+        self.assertEqual(self.client.get('/api/users/myprofile/').status_code , 401)
+
+        new = self.login(self.NEW).data
+        self.assertEqual(self.client.post('/api/auth/refresh/' , {'refresh': new['refresh']}).status_code , 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {new['access']}")
+        self.assertEqual(self.client.get('/api/users/myprofile/').status_code , 200)
+
+    def test_weak_passwords(self):
+        self.ask()
+        # the last one is similar to the email
+        for password in ('123' , 'password' , '' , 'alice@example'):
+            res = self.confirm(password)
+            self.assertEqual((res.status_code , set(res.data)) , (400 , {'password'}) , password)
+        self.assertEqual(self.confirm().status_code , 200)
+
+    def test_invalid_links(self):
+        bob = User.objects.create_user(username='bob' , email='bob@example.com' , password='StrongPass123!')
+        self.ask()
+        verification = email_verification_token.make_token(self.alice)
+        for data in ({'token': 'x-y'} , {'token': verification} , {'uid': 'x'} , {'uid': urlsafe_base64_encode(b'%d' % bob.pk)}):
+            self.assertEqual(self.confirm(**data).status_code , 400 , data)
+        # banned after asking for the link
+        User.objects.filter(pk=self.alice.pk).update(is_active=False)
+        self.assertEqual(self.confirm().status_code , 400)
+
+    def test_link_expires(self):
+        self.ask()
+        with mock.patch.object(default_token_generator , '_now' , return_value=datetime.now() + timedelta(days=4)):
+            self.assertEqual(self.confirm().status_code , 400)
+
+    def test_asking_is_limited(self):
+        # changing the case or the address of the sender doesn't help
+        emails = ('alice@example.com' , 'ALICE@example.com' , ' alice@example.com' , 'Alice@Example.com')
+        statuses = [self.ask(email , REMOTE_ADDR=f'10.0.0.{i}').status_code for i , email in enumerate(emails)]
+        self.assertEqual(statuses , [200 , 200 , 200 , 429])
+        self.assertEqual(self.ask('bob@example.com').status_code , 200)
+
+
 class ApiDocsTests(APITestCase):
     def test_docs_are_open_to_everyone(self):
         for url in ('/api/docs/' , '/api/schema/'):
