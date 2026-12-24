@@ -74,6 +74,14 @@ class SittingRequestQuerySet(models.QuerySet):
             , owner_confirmed_return_at=None
         )
 
+    # like overlapping , but a pet that is late is still with the sitter tonight (check busy_until)
+    # only makes sense for the booked ones
+    def taking_nights(self , start_date , end_date):
+        still_there = models.Q(end_date__gt=start_date)
+        if start_date <= today():
+            still_there |= models.Q(handed_over_at__isnull=False)
+        return self.filter(still_there , start_date__lt=end_date)
+
     # waiting for something , like an answer , the pets to come back or an admin
     def active(self):
         Status = SittingRequest.Status
@@ -188,6 +196,12 @@ class SittingRequest(models.Model):
             return Status.MISSED if self.start_date < first_day_not_missed() else Status.ACCEPTED
         return Status.IN_PROGRESS if self.handed_over_at <= now else Status.ACCEPTED
 
+    # the day when the nights of a booked stay are free again
+    @property
+    def busy_until(self):
+        tomorrow = today() + timedelta(days=1)
+        return max(self.end_date , tomorrow) if self.handed_over_at else self.end_date
+
     def side_of(self , user):
         return self.Side.OWNER if self.owner_id == user.pk else self.Side.SITTER
 
@@ -204,6 +218,12 @@ class SittingRequest(models.Model):
         self.handed_over_at = now if both else now + self.HANDOVER_WAIT
 
     def reject_handover(self , side):
+        other = self.Side.SITTER if side == self.Side.OWNER else self.Side.OWNER
+        # it's too late to confirm it again , and they don't agree about where the pets are
+        if self.start_date < first_day_not_missed() and self.confirmed_handover(other) and not self.returned_at:
+            self.dispute(side , 'The handover was rejected after its last day.')
+            return
+
         # the pets are already back home , and their nights could be booked again , so it can't start over
         if self.returned_at:
             self.status , self.cancelled_by = self.Status.CANCELLED , side
@@ -235,18 +255,18 @@ class SittingRequest(models.Model):
     # the most pets that this sitter already accepted for a single night between these dates
     @classmethod
     def busiest_night(cls , sitter , start_date , end_date):
-        stays = list(
-            cls.objects.filter(sitter=sitter).booked().overlapping(start_date , end_date)
-            .annotate(pets_count=models.Count('pets')).values_list('start_date' , 'end_date' , 'pets_count')
-        )
+        stays = [
+            (stay.start_date , stay.busy_until , stay.pets_count)
+            for stay in cls.objects.filter(sitter=sitter).booked().taking_nights(start_date , end_date)
+            .annotate(pets_count=models.Count('pets'))
+        ]
         nights = [start_date + timedelta(days=i) for i in range((end_date - start_date).days)]
         return max(sum(count for start , end , count in stays if start <= night < end) for night in nights)
 
     # are any of these pets already staying with a sitter between these dates
     @classmethod
     def already_booked(cls , pets , start_date , end_date):
-        stays = cls.objects.filter(pets__in=pets).booked()
-        return stays.overlapping(start_date , end_date).exists()
+        return cls.objects.filter(pets__in=pets).booked().taking_nights(start_date , end_date).exists()
 
     # a sitter needs the care sheet from the moment he accepts until the pet is back home , even if it's late
     @classmethod
