@@ -5,15 +5,24 @@ from rest_framework import serializers
 
 from apps.pets.models import Pet
 from apps.sitters.models import SitterProfile
-from apps.sitters.serializers import SitterPetSerializer
 from apps.users.serializers import UserSerializer
-from .models import SittingRequest , today
+from .models import BookedPet , SittingRequest , today
+
+
+class BookedPetSerializer(serializers.ModelSerializer):
+    # null if the pet was deleted
+    id = serializers.IntegerField(source='pet_id' , read_only=True , allow_null=True)
+
+    class Meta:
+        model = BookedPet
+        fields = ('id' , 'name' , 'species')
 
 
 class SittingRequestSerializer(serializers.ModelSerializer):
-    owner = UserSerializer(read_only=True)
-    sitter = UserSerializer(read_only=True)
-    pets = SitterPetSerializer(many=True , read_only=True)
+    # null if he deleted his account
+    owner = UserSerializer(read_only=True , allow_null=True)
+    sitter = UserSerializer(read_only=True , allow_null=True)
+    pets = BookedPetSerializer(source='booked_pets' , many=True , read_only=True)
     nights = serializers.IntegerField(read_only=True)
     status = serializers.SerializerMethodField()
 
@@ -91,7 +100,7 @@ class SendSittingRequestSerializer(serializers.Serializer):
             , start_date=data['start_date'] , end_date=data['end_date']
             , nightly_price=profile.nightly_price , total_price=profile.nightly_price * nights * len(pets)
         )
-        sitting_request.pets.set(pets)
+        sitting_request.add_pets(pets)
         return sitting_request
 
 

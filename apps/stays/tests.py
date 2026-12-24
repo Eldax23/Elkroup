@@ -1,7 +1,10 @@
 from datetime import datetime , timedelta , timezone
 from unittest import mock
 
-from django.test import TransactionTestCase
+from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client , TransactionTestCase
 from rest_framework.test import APIClient , APITestCase
 
 from apps.pets.models import CareSheet , Pet
@@ -34,7 +37,7 @@ def create_pet(owner , **kwargs):
 def create_request(owner , sitter , pets , start=1 , end=3 , **kwargs):
     sitting_request = SittingRequest.objects.create(owner=owner , sitter=sitter , start_date=day(start) , end_date=day(end)
                                                     , nightly_price=100 , total_price=200 , **kwargs)
-    sitting_request.pets.set(pets)
+    sitting_request.add_pets(pets)
     return sitting_request
 
 
@@ -282,6 +285,96 @@ class PetAccessTests(SittingRequestTestCase):
             self.act(self.alice , sitting_request , 'cancel')
         self.assertEqual(self.client.delete(url).status_code , 204)
         self.assertEqual(SittingRequest.objects.count() , 2)
+
+
+class HistoryTests(SittingRequestTestCase):
+    def test_deleting_an_account_keeps_the_history_of_the_other_person(self):
+        statuses = {}
+        for status , start , end , expected in (('accepted' , -5 , -2 , 'accepted') , ('ended' , -5 , 3 , 'ended')
+                                                , ('declined' , 1 , 3 , 'declined') , ('pending' , -2 , 3 , 'expired')
+                                                , ('pending' , 1 , 3 , 'cancelled') , ('accepted' , 1 , 3 , 'cancelled')
+                                                , ('accepted' , -1 , 3 , 'cancelled')):
+            statuses[create_request(self.alice , self.sara , [self.cat] , start , end , status=status).pk] = expected
+        self.alice.delete()
+
+        self.client.force_authenticate(self.sara)
+        stays = self.client.get(URL).data['results']
+        self.assertEqual({stay['id']: stay['status'] for stay in stays} , statuses)
+        for stay in stays:
+            self.assertEqual((stay['owner'] , stay['sitter']['username']) , (None , 'sara'))
+            self.assertEqual(stay['pets'] , [{'id': None , 'name': 'Mishmish' , 'species': 'cat'}])
+            self.assertEqual(stay['cancelled_by'] , 'owner' if stay['status'] == 'cancelled' else None)
+            # nothing can be done with it anymore
+            for action in ('accept' , 'decline' , 'cancel'):
+                self.assertEqual(self.act(self.sara , SittingRequest(pk=stay['id']) , action).status_code , 400)
+
+    def test_deleting_the_sitter_frees_the_pet(self):
+        stay = create_request(self.alice , self.sara , [self.cat] , status='accepted')
+        create_sitter('omar')
+        self.assertEqual(self.send(sitter='omar').status_code , 400)
+        self.sara.delete()
+        res = self.client.get(f'{URL}{stay.pk}/')
+        self.assertEqual((res.data['sitter'] , res.data['status'] , res.data['cancelled_by']) , (None , 'cancelled' , 'sitter'))
+        self.assertEqual(res.data['pets'][0]['id'] , self.cat.pk)
+        self.assertEqual(self.send(sitter='omar').status_code , 201)
+
+    def test_nothing_is_kept_after_both_delete_their_accounts(self):
+        # deleted one by one , and together like the admin pages do
+        for delete in (lambda: (self.alice.delete() , self.sara.delete()) , lambda: User.objects.all().delete()):
+            create_request(self.alice , self.sara , [self.cat] , status='accepted')
+            delete()
+            self.assertFalse(SittingRequest.objects.exists())
+            self.alice , self.sara = create_user('alice') , create_sitter('sara')
+            self.cat = create_pet(self.alice)
+
+    def test_deleted_and_renamed_pets_stay_in_the_history(self):
+        lulu = create_pet(self.alice , name='Lulu')
+        stay = create_request(self.alice , self.sara , [self.cat , lulu] , -5 , -2 , status='accepted')
+        self.assertEqual(self.client.delete(f'/api/pets/{self.cat.pk}/').status_code , 204)
+        Pet.objects.filter(pk=lulu.pk).update(name='Lala')
+        self.assertEqual([(pet['id'] , pet['name']) for pet in self.client.get(f'{URL}{stay.pk}/').data['pets']]
+                         , [(None , 'Mishmish') , (lulu.pk , 'Lulu')])
+
+    def test_admin_pages(self):
+        stay = create_request(self.alice , self.sara , [self.cat] , -5 , -2 , status='accepted')
+        self.alice.delete()
+        User.objects.filter(pk=self.sara.pk).update(is_staff=True , is_superuser=True)
+        client = Client()
+        client.force_login(User.objects.get(pk=self.sara.pk))
+        url = f'/admin/stays/sittingrequest/{stay.pk}/change/'
+        self.assertContains(client.get(url) , 'Mishmish')
+        data = {'start_date': day(-5) , 'end_date': day(-2) , 'nightly_price': 100 , 'total_price': 250 , 'status': 'accepted'}
+        inline = {'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
+        self.assertEqual(client.post(url , {**data , **inline}).status_code , 302)
+        stay.refresh_from_db()
+        self.assertEqual((stay.total_price , stay.owner , stay.booked_pets.count()) , (250 , None , 1))
+
+
+# the pets of the old requests are moved to the new table
+class MovePetsMigrationTests(TransactionTestCase):
+    def migrate(self , name):
+        executor = MigrationExecutor(connection)
+        executor.migrate([('stays' , name)])
+        return executor.loader.project_state([('stays' , name)]).apps
+
+    def test_pets_are_kept(self):
+        # go back to the last migration for the other tests , even if this one fails
+        self.addCleanup(call_command , 'migrate' , 'stays' , verbosity=0)
+        alice , sara = create_user('alice') , create_sitter('sara')
+        cat , dog = create_pet(alice) , create_pet(alice , name='Rex' , species='dog')
+        old = self.migrate('0001_initial').get_model('stays' , 'SittingRequest')
+        stay = old.objects.create(owner_id=alice.pk , sitter_id=sara.pk , start_date=day(1) , end_date=day(3)
+                                  , nightly_price=1 , total_price=1)
+        stay.pets.set([cat.pk , dog.pk])
+
+        self.migrate('0002_keep_history')
+        booked = SittingRequest.objects.get(pk=stay.pk).booked_pets.all()
+        self.assertEqual([(pet.pet_id , pet.name , pet.species) for pet in booked]
+                         , [(cat.pk , 'Mishmish' , 'cat') , (dog.pk , 'Rex' , 'dog')])
+
+        # and back again
+        old = self.migrate('0001_initial').get_model('stays' , 'SittingRequest')
+        self.assertEqual(set(old.objects.get(pk=stay.pk).pets.values_list('pk' , flat=True)) , {cat.pk , dog.pk})
 
 
 class SimultaneousRequestTests(TransactionTestCase):
