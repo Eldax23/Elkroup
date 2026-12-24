@@ -378,7 +378,7 @@ Two access levels are used across all endpoints:
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/auth/register/` | `PUBLIC` | Create a new account |
-| `POST` | `/api/auth/login/` | `PUBLIC` | Login, returns access + refresh tokens — at most 10 failed attempts an hour for each account |
+| `POST` | `/api/auth/login/` | `PUBLIC` | Login, returns access + refresh tokens — at most 10 failed attempts an hour for the same account |
 | `POST` | `/api/auth/refresh/` | `PUBLIC` | Exchange a refresh token for a new access token |
 | `POST` | `/api/auth/logout/` | `PRIVATE` | Invalidate the refresh token |
 | `POST` | `/api/auth/verify-email/` | `PUBLIC` | Verify your email — body: `{ "uid": "...", "token": "..." }` from the link |
