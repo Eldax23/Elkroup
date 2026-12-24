@@ -2,6 +2,8 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
 from .models import Room , Message
 from .signals import user_group
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.authentication import JWTAuthentication
 import json
 import logging
 
@@ -24,16 +26,18 @@ class ChatConsumer(AsyncWebsocketConsumer):
         logger.info(f"User {self.user.id} ({self.user.username}) connecting to chat")
         
         self.room_id = self.scope['url_route']['kwargs']['room_id']
+        # used to close the connection when the user gets banned or changes his password
+        await self.channel_layer.group_add(user_group(self.user.id) , self.channel_name)
+
         # check if the user belongs to the conversation
-        if not await self.is_member():
+        # he could have been banned just before joining the group above , so check that again too
+        if not await self.is_logged_in() or not await self.is_member():
+            await self.channel_layer.group_discard(user_group(self.user.id) , self.channel_name)
             await self.close()
             return
 
         # only set after the check , so rejected users don't trigger presence on disconnect
         self.room_group = f'room__{self.room_id}'
-
-        # used to close the connection when the user gets banned or changes his password
-        await self.channel_layer.group_add(user_group(self.user.id) , self.channel_name)
 
         # adding the connection to the room
         await self.channel_layer.group_add(self.room_group , self.channel_name)
@@ -72,6 +76,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
 
     async def receive(self, text_data=None, bytes_data=None):
+        # in case the event that closes the chat was lost (redis was down for example)
+        if not await self.is_logged_in():
+            await self.close(code=4001)
+            return
+
         try:
             data = json.loads(text_data or '')
         except json.JSONDecodeError:
@@ -220,6 +229,15 @@ class ChatConsumer(AsyncWebsocketConsumer):
     async def logged_out(self , event):
         await self.close(code=4001)
 
+
+    # false if he got banned , deleted or changed his password after opening the chat
+    @database_sync_to_async
+    def is_logged_in(self):
+        try:
+            JWTAuthentication().get_user(self.scope['access_token'])
+            return True
+        except AuthenticationFailed:
+            return False
 
     # check whether a user a member of this room or no
     @database_sync_to_async

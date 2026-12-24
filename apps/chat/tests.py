@@ -1,5 +1,5 @@
 import os
-from unittest import skipUnless
+from unittest import mock , skipUnless
 
 from channels.db import database_sync_to_async
 from channels.layers import channel_layers
@@ -169,6 +169,22 @@ class ChatConsumerTests(TransactionTestCase):
         await alice.send_json_to({'type': 'message' , 'content': 'hey'})
         await self.until(alice , type='message')
         await alice.disconnect()
+
+    async def test_banned_users_cant_send_when_the_event_is_lost(self):
+        bob , _ = await self.join(self.bob)
+        # update doesn't send the event
+        await User.objects.filter(pk=self.bob.pk).aupdate(is_active=False)
+        await bob.send_json_to({'type': 'message' , 'content': 'still here'})
+        self.assertEqual(await self.closed(bob) , 4001)
+        self.assertFalse(await Message.objects.filter(content='still here').aexists())
+
+    async def test_banned_while_connecting(self):
+        await User.objects.filter(pk=self.bob.pk).aupdate(is_active=False)
+        # the middleware checked him just before the ban
+        with mock.patch('apps.chat.middleware.JWTAuthentication') as authentication:
+            authentication.return_value.get_user.return_value = self.bob
+            _ , connected = await self.join(self.bob)
+        self.assertFalse(connected)
 
     async def test_changing_the_password_closes_the_chats(self):
         url = f'/ws/chat/{self.room.pk}/?token={AccessToken.for_user(self.bob)}'
