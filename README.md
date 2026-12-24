@@ -34,6 +34,8 @@ The design is in [`docs/`](docs):
 - Verify your email with a link, and ask for a new one if it expired
 - JWT access/refresh tokens
 - Token blacklisting on logout
+- Choose a new password with a link sent by email, which logs you out from every device
+- Failed logins are limited, and banned users are disconnected from the chat right away
 
 ### Feed & Posts
 - Create posts with text and an optional image
@@ -327,7 +329,9 @@ POSTGRES_PASSWORD=your-database-password-here
 
 `FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
-Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The verification link opens a simple page in the backend with a button to verify. When there is a frontend, set `FRONTEND_URL` to its url, and its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`. To send real emails, set the `EMAIL_*` variables from `.env.example`.
+Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The links in them open simple pages in the backend. When there is a frontend, set `FRONTEND_URL` to its url. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are, so the login limits see the real address of each user.
+
+To send real emails, set the `EMAIL_*` variables from `.env.example`.
 
 ### Running the Tests
 
@@ -374,11 +378,13 @@ Two access levels are used across all endpoints:
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
 | `POST` | `/api/auth/register/` | `PUBLIC` | Create a new account |
-| `POST` | `/api/auth/login/` | `PUBLIC` | Login, returns access + refresh tokens |
+| `POST` | `/api/auth/login/` | `PUBLIC` | Login, returns access + refresh tokens — at most 10 failed attempts an hour for each account |
 | `POST` | `/api/auth/refresh/` | `PUBLIC` | Exchange a refresh token for a new access token |
 | `POST` | `/api/auth/logout/` | `PRIVATE` | Invalidate the refresh token |
 | `POST` | `/api/auth/verify-email/` | `PUBLIC` | Verify your email — body: `{ "uid": "...", "token": "..." }` from the link |
 | `POST` | `/api/auth/verify-email/resend/` | `PRIVATE` | Send a new link, at most 3 times an hour |
+| `POST` | `/api/auth/password-reset/` | `PUBLIC` | Send a link to choose a new password — body: `{ "email": "..." }`, at most 3 times an hour |
+| `POST` | `/api/auth/password-reset/confirm/` | `PUBLIC` | Choose a new password — body: `{ "uid": "...", "token": "...", "password": "..." }` with the values from the link |
 
 ---
 
@@ -498,3 +504,5 @@ ws://localhost:8000/ws/chat/:room_id/?token=<access_token>
 { "type": "delete",   "message_id": 42 }
 { "type": "error",    "detail": "You can only edit your own messages." }
 ```
+
+The connection is closed with the code `4001` when the user gets banned or his password changes. Login again to get a new token.

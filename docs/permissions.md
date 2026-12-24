@@ -1,6 +1,6 @@
 # Permissions
 
-Who can see and change what. Every endpoint needs a login, except registering, logging in, refreshing a token and verifying an email.
+Who can see and change what. Every endpoint needs a login, except registering, logging in, refreshing a token, verifying an email and choosing a new password.
 
 ## Today
 
