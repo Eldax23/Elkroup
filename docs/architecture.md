@@ -32,7 +32,7 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 | `chat` | Rooms, messages, the WebSocket |
 | `pets` | Pets, photos, owner history, care sheets |
 | `sitters` | Sitter profiles and their list |
-| `stays` | Sitting requests, and later the stay itself |
+| `stays` | Sitting requests, the handover and the return, check-ins |
 
 `config/` has the settings and what all the apps share, like cleaning the photos and deleting unused files.
 
@@ -59,6 +59,8 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 
 **Photos are cleaned before saving.** They are made smaller, and the location saved by the phone is removed. Replaced and deleted photos are removed from the storage too.
 
+**Private photos are saved apart.** The photos of the check-ins are in `PRIVATE_MEDIA_ROOT`, which is never served directly. Their endpoint checks the user before sending the file. A page has to download them with the token, a normal image link doesn't send it.
+
 **Private data has its own endpoint.** The care sheet is never included with the pet, so it can't be shown by mistake. See [permissions](permissions.md).
 
 ## Website
@@ -76,7 +78,7 @@ Things that work on one machine today and have to change for the first deploymen
 
 | Today | Live |
 |---|---|
-| Photos are saved on the disk, and only served when `DEBUG` is on | Object storage |
+| Photos are saved on the disk, and only served when `DEBUG` is on | Object storage, with a private bucket for the check-ins |
 | Emails are printed in the terminal | A real mail server, set with the `EMAIL_*` variables |
 | Only `localhost` is an allowed host | Allowed hosts from the environment |
 | The WebSocket only accepts pages from an allowed host | It also accepts the website's address |
