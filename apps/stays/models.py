@@ -223,6 +223,10 @@ class SittingRequest(models.Model):
 
     def reject_handover(self , side):
         other = self.Side.SITTER if side == self.Side.OWNER else self.Side.OWNER
+        # the check-ins show that the pets are with the sitter , so an admin has to look at them
+        if self.check_ins.exists():
+            self.dispute(side , 'The handover was rejected after a check-in was sent.')
+            return
         # it's too late to confirm it again , and they don't agree about where the pets are
         if self.start_date < first_day_not_missed() and self.confirmed_handover(other) and not self.returned_at:
             self.dispute(side , 'The handover was rejected after its last day.')
@@ -256,11 +260,12 @@ class SittingRequest(models.Model):
         self.status = self.Status.ACCEPTED
         self.returned_at = timezone.now()
 
-    # the sitter can send check-ins from the first handover confirmation until someone confirms the return
-    # even during a dispute , because that's when they matter the most
+    # the sitter can send check-ins from the first handover confirmation until the owner confirms the return
+    # his own confirmation isn't enough , because it could be a mistake and the pets are still with him
+    # they still work during a dispute , because that's when they matter the most
     @property
     def can_check_in(self):
-        if self.owner_confirmed_return_at or self.sitter_confirmed_return_at or not self.handed_over_at:
+        if self.owner_confirmed_return_at or not self.handed_over_at:
             return False
         return self.current_status in (self.Status.ACCEPTED , self.Status.IN_PROGRESS , self.Status.DISPUTED)
 
@@ -274,7 +279,8 @@ class SittingRequest(models.Model):
 
         # nobody has to send them after a problem is reported , but he still can
         ends = (self.owner_confirmed_return_at , self.sitter_confirmed_return_at , self.returned_at , self.disputed_at)
-        last = min([today()] + [timezone.localdate(time , CAIRO) for time in ends if time])
+        # the last day is the limit , because a late confirmation doesn't mean that the pets were late
+        last = min([today() , self.end_date] + [timezone.localdate(time , CAIRO) for time in ends if time])
         first = timezone.localdate(min(handovers) , CAIRO) + timedelta(days=1)
         sent = set(self.check_ins.values_list('day' , flat=True))
         days = [first + timedelta(days=i) for i in range((last - first).days)]

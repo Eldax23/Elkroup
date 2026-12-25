@@ -451,8 +451,7 @@ class StayTests(SittingRequestTestCase):
         client = Client()
         client.force_login(create_user('admin' , is_staff=True , is_superuser=True))
         data = {'start_date': day(0) , 'end_date': day(3) , 'nightly_price': 100 , 'total_price': 250
-                , 'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0
-                , 'check_ins-TOTAL_FORMS': 0 , 'check_ins-INITIAL_FORMS': 0}
+                , 'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
         save = SittingRequestAdmin.save_model
 
         # the report is sent after the admin page loaded the stay , and before it saves it
@@ -589,8 +588,7 @@ class HistoryTests(SittingRequestTestCase):
         url = f'/admin/stays/sittingrequest/{stay.pk}/change/'
         self.assertContains(client.get(url) , 'Mishmish')
         data = {'start_date': day(-5) , 'end_date': day(-2) , 'nightly_price': 100 , 'total_price': 250}
-        inline = {'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0
-                , 'check_ins-TOTAL_FORMS': 0 , 'check_ins-INITIAL_FORMS': 0}
+        inline = {'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
         self.assertEqual(client.post(url , {**data , **inline}).status_code , 302)
         stay.refresh_from_db()
         self.assertEqual((stay.total_price , stay.owner , stay.booked_pets.count()) , (250 , None , 1))
@@ -694,7 +692,9 @@ class CheckInTests(TransactionTestCase):
             , ({} , 201) , ({'end_date': day(-1)} , 201) , ({'status': 'disputed' , 'disputed_at': now} , 201)
             , ({'status': 'disputed' , 'owner_confirmed_return_at': now} , 400)
             , ({'owner_confirmed_return_at': now , 'returned_at': now + HOUR} , 400)
-            , ({'sitter_confirmed_return_at': now , 'returned_at': now + HOUR} , 400)
+            # the sitter's own confirmation doesn't stop them , it could be a mistake
+            , ({'sitter_confirmed_return_at': now , 'returned_at': now + HOUR} , 201)
+            , ({'status': 'disputed' , 'sitter_confirmed_return_at': now , 'disputed_at': now} , 201)
             # closed by an admin
             , ({'returned_at': now , 'disputed_at': now - HOUR} , 400)
         ):
@@ -731,6 +731,40 @@ class CheckInTests(TransactionTestCase):
             self.start(4 , **{**dict.fromkeys(('owner_confirmed_return_at' , 'sitter_confirmed_return_at' , 'returned_at' , 'disputed_at'))
                               , field: time})
             self.assertEqual(self.missed() , [day(-3)] , field)
+
+    # they can confirm the return days after the pets went home
+    def test_days_after_the_last_one_arent_missed(self):
+        self.start(6 , end_date=day(-3))
+        self.assertEqual(self.missed() , [day(-5) , day(-4)])
+
+    def test_rejecting_a_handover_after_a_check_in(self):
+        now = django_timezone.now()
+        for user , side in ((self.alice , 'owner') , (self.sara , 'sitter')):
+            for returned in (None , now):
+                self.start(status='accepted' , owner_confirmed_handover_at=None , handed_over_at=now + HOUR
+                           , sitter_confirmed_return_at=returned , returned_at=returned and now + HOUR)
+                self.assertEqual(self.send().status_code , 201)
+                self.client.force_authenticate(user)
+                res = self.client.post(f'{URL}{self.stay.pk}/handover/reject/')
+                self.assertEqual((res.data['status'] , res.data['disputed_by']) , ('disputed' , side))
+                self.assertIsNotNone(res.data['sitter_confirmed_handover_at'])
+                self.assertEqual(self.client.post(f'{URL}{self.stay.pk}/cancel/').status_code , 400)
+                self.assertEqual(self.send().status_code , 201)
+                CheckIn.objects.all().delete()
+
+    # cleaning a large photo is slow , so nobody can ask for it without being allowed to send it
+    def test_the_photo_isnt_read_before_checking_the_stay(self):
+        bob = create_user('bob')
+        with mock.patch('apps.stays.serializers.clean_photo') as clean:
+            self.assertEqual(self.send().status_code , 400)
+            self.start()
+            self.assertEqual(self.send(bob).status_code , 404)
+            self.assertEqual(self.send(bob , photo='x').status_code , 404)
+            self.assertEqual(self.send(self.alice).status_code , 403)
+            for _ in range(CheckIn.DAILY_LIMIT):
+                CheckIn.objects.create(sitting_request=self.stay , photo='x.png')
+            self.assertEqual(self.send().status_code , 400)
+        clean.assert_not_called()
 
     def test_days_follow_the_time_in_egypt(self):
         # the first is still the 1st in egypt , and the second is already the 2nd
@@ -770,17 +804,39 @@ class CheckInTests(TransactionTestCase):
     def test_admin_pages(self):
         self.start()
         pk = self.send(note='she ate everything').data['id']
-        link = f'/admin/stays/sittingrequest/check-ins/{pk}/photo/'
+        link = f'/admin/stays/checkin/{pk}/photo/'
         client = Client()
         self.assertEqual(client.get(link).status_code , 302)
         # the staff also need the permission
         client.force_login(create_user('helper' , is_staff=True))
         self.assertEqual(client.get(link).status_code , 403)
         client.force_login(create_user('admin' , is_staff=True , is_superuser=True))
-        page = client.get(f'/admin/stays/sittingrequest/{self.stay.pk}/change/')
-        self.assertContains(page , 'she ate everything')
-        self.assertContains(page , link)
+        other = create_request(self.alice , self.sara , [] , 5 , 6)
+        CheckIn.objects.create(sitting_request=other , photo='x.png' , note='another stay')
+        page = f'/admin/stays/checkin/?sitting_request__id__exact={self.stay.pk}'
+        self.assertContains(client.get(f'/admin/stays/sittingrequest/{self.stay.pk}/change/') , page)
+        self.assertContains(client.get(page) , 'she ate everything')
+        self.assertContains(client.get(page) , link)
+        self.assertNotContains(client.get(page) , 'another stay')
+        self.assertContains(client.get(f'/admin/stays/checkin/{pk}/change/') , link)
+        for url in ('add/' , f'{pk}/delete/'):
+            self.assertEqual(client.get(f'/admin/stays/checkin/{url}').status_code , 403)
+        self.assertEqual(client.post(f'/admin/stays/checkin/{pk}/change/' , {'note': 'x'}).status_code , 403)
         self.assertEqual(client.get(link)['Content-Type'] , 'image/png')
+
+    def test_admin_can_save_a_stay_with_many_check_ins(self):
+        CheckIn.objects.bulk_create(CheckIn(sitting_request=self.stay , photo='x.png') for _ in range(600))
+        client = Client()
+        client.force_login(create_user('admin' , is_staff=True , is_superuser=True))
+        url = f'/admin/stays/sittingrequest/{self.stay.pk}/change/'
+        page = client.get(url)
+        self.assertContains(page , '600 check-ins')
+        self.assertLess(page.content.count(b'<input') , 50)
+        data = {'start_date': day(0) , 'end_date': day(4) , 'nightly_price': 100 , 'total_price': 200
+                , 'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
+        self.assertEqual(client.post(url , data).status_code , 302)
+        self.stay.refresh_from_db()
+        self.assertEqual(self.stay.end_date , day(4))
 
 
 # the requests that were sent before a change to the tables
