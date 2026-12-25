@@ -33,6 +33,7 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 | `pets` | Pets, photos, owner history, care sheets |
 | `sitters` | Sitter profiles and their list |
 | `stays` | Sitting requests, the handover and the return, check-ins |
+| `notifications` | The list of notifications, and sending them live |
 
 `config/` has the settings and what all the apps share, like cleaning the photos and deleting unused files.
 
@@ -40,7 +41,6 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 
 | App | What it will own |
 |---|---|
-| `notifications` | The list of notifications, sent live and by email |
 | `trust` | Reviews, vouches, reports and blocked users |
 | `adoption` | Listings, applications and moving a pet to its new owner |
 | `payments` | Payments, refunds, payouts and their ledger |
@@ -52,6 +52,8 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 **The database protects the rules.** Actions that can race, like two sitters accepting the same pet, lock the rows they depend on. Users are always locked in the same order, so two requests can't wait for each other forever. Simple rules are also constraints, like one current owner for each pet.
 
 **Deadlines are calculated, not scheduled.** A pending request shows as `expired` once its start date passes, without a job that updates it. New deadlines should work the same way. A background worker is only added when something has to happen without anyone opening the app, like an email about a missed check-in.
+
+**Notifications are saved with the change.** They are in the same transaction, so there is never one without the other. The live event is sent after it, and if it's lost the notification is still in the list. The text isn't saved, the website writes it from the `kind` so it can be translated.
 
 **Days follow the time in Egypt.** The server uses UTC, but a stay starts and ends at midnight in Cairo.
 

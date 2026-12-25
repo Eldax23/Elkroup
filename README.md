@@ -2,7 +2,7 @@
 
 A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
 
-Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, daily check-ins, and real-time chat work today, along with a social feed for pets. Notifications, reviews and the website are next.
+Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, daily check-ins, live notifications, and real-time chat work today, along with a social feed for pets. Reviews and the website are next.
 
 The design is in [`docs/`](docs):
 
@@ -79,6 +79,11 @@ The design is in [`docs/`](docs):
 - The photos of the check-ins are private, only the two sides and the admins can open them
 - Past stays are kept after a pet or one of the two accounts is deleted
 
+### Notifications
+- Know when the other side answers a request, confirms the handover or the return, sends a check-in, cancels, or reports a problem
+- They arrive live in every open page, and stay in a list with the number of unread ones
+- Mark some or all of them as read
+
 ### Real-time Chat
 - DMs between two users
 - Group chat for multiple users
@@ -104,7 +109,8 @@ The design is in [`docs/`](docs):
 │   ├── chat/        # rooms, messages, WS consumers, test template
 │   ├── pets/        # pet profiles, photos, owner history, care sheets
 │   ├── sitters/     # sitter profiles and their list
-│   └── stays/       # sitting requests, check-ins
+│   ├── stays/       # sitting requests, check-ins
+│   └── notifications/  # what happened in your stays, live and in a list
 ├── docs/            # design and roadmap
 ├── manage.py
 └── requirements.txt
@@ -280,6 +286,17 @@ The design is in [`docs/`](docs):
 | `note` | text | optional |
 | `created_at` | datetime | auto-set on create |
 
+### notifications\_notification
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `user_id` | FK → user | who receives it |
+| `kind` | varchar | what happened, see the [list](#notifications-1) |
+| `actor_id` | FK → user | who did it, `null` for an admin or a deleted account |
+| `sitting_request_id` | FK → sitting request | |
+| `read_at` | datetime | `null` until it's read |
+| `created_at` | datetime | auto-set on create |
+
 ---
 
 ## Getting Started
@@ -364,10 +381,10 @@ To send real emails, set the `EMAIL_*` variables from `.env.example`.
 ### Running the Tests
 
 ```bash
-python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays
+python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays apps.notifications
 
 # or inside Docker
-docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays
+docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays apps.notifications
 ```
 
 ---
@@ -500,6 +517,26 @@ Two access levels are used across all endpoints:
 
 ---
 
+### Notifications
+
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/notifications/` | `PRIVATE` | Your notifications, newest first, with the `unread_count` |
+| `POST` | `/api/notifications/read/` | `PRIVATE` | Mark some as read — body: `{ "ids": [1, 2] }`, or leave it empty to mark all of them |
+
+| `kind` | What happened |
+|---|---|
+| `request_received` | An owner asked you to take their pets |
+| `request_accepted`, `request_declined` | The sitter answered your request |
+| `request_cancelled` | The other side cancelled, or deleted their account |
+| `handover_confirmed`, `handover_rejected` | The other side answered about the handover |
+| `check_in_sent` | The sitter sent a check-in |
+| `return_confirmed` | The other side confirmed that the pets are back |
+| `problem_reported` | The other side reported a problem, or deleted their account during the stay |
+| `problem_closed` | An admin closed the problem |
+
+---
+
 ### Chat
 
 | Method | Endpoint | Access | Description |
@@ -537,6 +574,18 @@ ws://localhost:8000/ws/chat/:room_id/?token=<access_token>
 { "type": "edit",     "message_id": 42, "new_message": "hello again!" }
 { "type": "delete",   "message_id": 42 }
 { "type": "error",    "detail": "You can only edit your own messages." }
+```
+
+For the live notifications, connect to:
+
+```
+ws://localhost:8000/ws/notifications/?token=<access_token>
+```
+
+It only sends new ones. After reconnecting, get the ones you missed from `/api/notifications/`:
+
+```json
+{ "type": "notification", "id": 57, "kind": "request_accepted", "actor": "sara", "sitting_request": 7, "read_at": null, "created_at": "..." }
 ```
 
 The connection is closed with the code `4001` when the user gets banned or his password changes. Login again to get a new token.
