@@ -26,10 +26,10 @@ A sitter profile only shows the governorate and the area. The app never asks for
 | Accept or decline | — | While it's pending |
 | Cancel | While it's pending or accepted, until someone confirms the handover | After accepting, until someone confirms the handover |
 | Confirm the handover | From the start date | From the start date |
-| Reject the handover | Until it's complete | Until it's complete |
+| Reject the handover | Until it's complete — after a check-in it becomes a problem for an admin | The same |
 | Confirm the return | After the handover | After the handover |
 | Report a problem | From the first handover confirmation until the stay is over | The same |
-| Send a check-in | — | From the first handover confirmation until someone confirms the return |
+| Send a check-in | — | From the first handover confirmation until the owner confirms the return |
 
 Only an admin can close a reported problem.
 

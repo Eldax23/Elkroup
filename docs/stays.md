@@ -26,6 +26,7 @@ stateDiagram-v2
 1. The owner and the sitter each confirm that the pets were handed over, from the start date.
 2. If only one confirms, the other has 24 hours to reject it, which removes the confirmation. After that it counts as confirmed.
    If it's rejected when it's too late to confirm again, it becomes a problem for an admin, because they don't agree about where the pets are.
+   The same happens if a check-in was already sent, because it shows that the sitter has the pets.
 3. If nobody confirms by the end of the day after the start date, the request shows as `missed`.
 4. Cancelling works until someone confirms the handover. If it didn't happen, reject it first.
 
@@ -42,10 +43,11 @@ stateDiagram-v2
 
 ### Check-ins
 - The sitter sends a photo with an optional note, up to 10 times a day. One is enough for the day.
-- They can be sent from the first handover confirmation until either side confirms the return, even if the pets are late or a problem was reported.
+- They can be sent from the first handover confirmation until the owner confirms the return, even if the pets are late or a problem was reported. The sitter's own confirmation doesn't stop them, because it could be a mistake.
 - Every full day without a check-in is shown as missed. The days of the handover and the return don't need one, and today isn't missed until it ends.
+- The count stops when either side confirms the return, and never goes past the last day of the stay. The app can't tell late pets from a late confirmation.
 - After a problem is reported, the next days aren't counted as missed.
-- They can't be edited or deleted, because they are the record of the stay. An admin can see them with the request.
+- They can't be edited or deleted, because they are the record of the stay. An admin can see them from the page of the request, which can't be deleted from there while it has any.
 - The photos show the sitter's home, so they don't have a public link.
 
 ### Rules that follow from this
