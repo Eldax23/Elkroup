@@ -236,19 +236,25 @@ class CheckInListView(generics.ListCreateAPIView):
         response.data['missed_days'] = stay.missed_check_ins()
         return response
 
-    @transaction.atomic
-    def perform_create(self , serializer):
-        # locked , so it can't be sent while the return is being confirmed , or pass the limit
-        stay = self.get_stay(SittingRequest.objects.select_for_update(no_key=True))
+    def check_can_send(self , stay):
         if stay.sitter_id != self.request.user.pk:
             raise PermissionDenied('only the sitter can send check-ins')
         if not stay.can_check_in:
             raise ValidationError({'detail': 'check-ins can only be sent while the pets are with you'})
-        day = today()
-        if stay.check_ins.filter(day=day).count() >= CheckIn.DAILY_LIMIT:
+        if stay.check_ins.filter(day=today()).count() >= CheckIn.DAILY_LIMIT:
             raise ValidationError({'detail': f"you can't send more than {CheckIn.DAILY_LIMIT} check-ins a day"})
 
-        serializer.save(sitting_request=stay , day=day)
+    # checked before reading the photo too , because cleaning a large one is slow
+    def create(self , request , *args , **kwargs):
+        self.check_can_send(self.get_stay(SittingRequest.objects))
+        return super().create(request , *args , **kwargs)
+
+    @transaction.atomic
+    def perform_create(self , serializer):
+        # locked , so it can't be sent while the return is being confirmed , or pass the limit
+        stay = self.get_stay(SittingRequest.objects.select_for_update(no_key=True))
+        self.check_can_send(stay)
+        serializer.save(sitting_request=stay)
 
 
 # also used by the admin pages , the caller has to check who is asking
