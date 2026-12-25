@@ -1,31 +1,13 @@
-import logging
-
-from asgiref.sync import async_to_sync
-from channels.layers import get_channel_layer
-from django.db import transaction
 from django.db.models.signals import post_delete , post_save , pre_save
 from django.dispatch import receiver
 
 from apps.users.models import User
-
-logger = logging.getLogger(__name__)
-
-
-# every connection of this user is in this group , whatever the room is
-def user_group(user_id):
-    return f'user__{user_id}'
+from config.live import send_live , user_group
 
 
-# the token is only checked when the chat is opened , so the open chats have to be closed
-def close_chats(user_id):
-    def send():
-        try:
-            async_to_sync(get_channel_layer().group_send)(user_group(user_id) , {'type': 'logged_out'})
-        except Exception:
-            # the change itself is already saved , so it shouldn't fail because redis is down
-            logger.exception('could not close the chats of user %s' , user_id)
-
-    transaction.on_commit(send)
+# the token is only checked when a websocket is opened , so the open ones have to be closed
+def close_connections(user_id):
+    send_live(user_group(user_id) , {'type': 'logged_out'})
 
 
 @receiver(pre_save , sender=User)
@@ -42,9 +24,9 @@ def close_after_save(instance , **kwargs):
         return
     was_active , old_password = instance._old_login
     if (was_active and not instance.is_active) or old_password != instance.password:
-        close_chats(instance.pk)
+        close_connections(instance.pk)
 
 
 @receiver(post_delete , sender=User)
 def close_after_delete(instance , **kwargs):
-    close_chats(instance.pk)
+    close_connections(instance.pk)

@@ -22,7 +22,8 @@ from channels.security.websocket import AllowedHostsOriginValidator
 
 
 from apps.chat.middleware import JWTAuthMiddleware
-from apps.chat.routing import websocket_urlpatterns
+from apps.chat.routing import websocket_urlpatterns as chat_urls
+from apps.notifications.routing import websocket_urlpatterns as notification_urls
 
 
 
@@ -31,7 +32,7 @@ application = ProtocolTypeRouter({
     "http": get_asgi_application(),
     "websocket": AllowedHostsOriginValidator(
         JWTAuthMiddleware(
-            URLRouter(websocket_urlpatterns)
+            URLRouter(chat_urls + notification_urls)
             )
         ),
 })

@@ -209,6 +209,10 @@ class SittingRequest(models.Model):
     def side_of(self , user):
         return self.Side.OWNER if self.owner_id == user.pk else self.Side.SITTER
 
+    # null if he deleted his account
+    def other_side(self , user):
+        return self.sitter if self.side_of(user) == self.Side.OWNER else self.owner
+
     def confirmed_handover(self , side):
         return getattr(self , f'{side.value}_confirmed_handover_at')
 

@@ -848,7 +848,8 @@ class MigrationTests(TransactionTestCase):
 
     def test_pets_are_kept(self):
         # go back to the last migration for the other tests , even if this one fails
-        self.addCleanup(call_command , 'migrate' , 'stays' , verbosity=0)
+        # all the apps , because the ones that depend on the stays were undone too
+        self.addCleanup(call_command , 'migrate' , verbosity=0)
         alice , sara = create_user('alice') , create_sitter('sara')
         cat , dog = create_pet(alice) , create_pet(alice , name='Rex' , species='dog')
         old = self.migrate('0001_initial').get_model('stays' , 'SittingRequest')
@@ -866,7 +867,7 @@ class MigrationTests(TransactionTestCase):
         self.assertEqual(set(old.objects.get(pk=stay.pk).pets.values_list('pk' , flat=True)) , {cat.pk , dog.pk})
 
     def test_old_stays_arent_missed(self):
-        self.addCleanup(call_command , 'migrate' , 'stays' , verbosity=0)
+        self.addCleanup(call_command , 'migrate' , verbosity=0)
         alice , sara = create_user('alice') , create_sitter('sara')
         old = self.migrate('0002_keep_history').get_model('stays' , 'SittingRequest')
         expected = {}
