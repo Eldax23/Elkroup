@@ -11,4 +11,6 @@ urlpatterns = [
     path('sitting-requests/<int:pk>/handover/reject/' , views.RejectHandoverView.as_view() , name='reject-handover'),
     path('sitting-requests/<int:pk>/return/confirm/' , views.ConfirmReturnView.as_view() , name='confirm-return'),
     path('sitting-requests/<int:pk>/dispute/' , views.DisputeView.as_view() , name='dispute-sitting-request'),
+    path('sitting-requests/<int:pk>/check-ins/' , views.CheckInListView.as_view() , name='check-ins'),
+    path('sitting-requests/<int:pk>/check-ins/<int:check_in_id>/photo/' , views.CheckInPhotoView.as_view() , name='check-in-photo'),
 ]

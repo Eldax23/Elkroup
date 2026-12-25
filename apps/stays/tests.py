@@ -1,20 +1,24 @@
+import io
+import os
+import tempfile
 from datetime import datetime , timedelta , timezone
 from itertools import product
 from unittest import mock
 
+from PIL import Image
 from django.core.management import call_command
 from django.db import connection , transaction
 from django.db.migrations.executor import MigrationExecutor
-from django.test import Client , TransactionTestCase
+from django.test import Client , TransactionTestCase , override_settings
 from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient , APITestCase
 
 from apps.pets.models import CareSheet , Pet
 from apps.sitters.models import SitterProfile
 from apps.users.models import User
-from config.testing import run_together
+from config.testing import location_exif , photo , run_together
 from .admin import SittingRequestAdmin
-from .models import BookedPet , SittingRequest , today
+from .models import BookedPet , CheckIn , SittingRequest , today
 
 URL = '/api/sitting-requests/'
 
@@ -447,7 +451,8 @@ class StayTests(SittingRequestTestCase):
         client = Client()
         client.force_login(create_user('admin' , is_staff=True , is_superuser=True))
         data = {'start_date': day(0) , 'end_date': day(3) , 'nightly_price': 100 , 'total_price': 250
-                , 'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
+                , 'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0
+                , 'check_ins-TOTAL_FORMS': 0 , 'check_ins-INITIAL_FORMS': 0}
         save = SittingRequestAdmin.save_model
 
         # the report is sent after the admin page loaded the stay , and before it saves it
@@ -584,10 +589,198 @@ class HistoryTests(SittingRequestTestCase):
         url = f'/admin/stays/sittingrequest/{stay.pk}/change/'
         self.assertContains(client.get(url) , 'Mishmish')
         data = {'start_date': day(-5) , 'end_date': day(-2) , 'nightly_price': 100 , 'total_price': 250}
-        inline = {'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0}
+        inline = {'booked_pets-TOTAL_FORMS': 0 , 'booked_pets-INITIAL_FORMS': 0
+                , 'check_ins-TOTAL_FORMS': 0 , 'check_ins-INITIAL_FORMS': 0}
         self.assertEqual(client.post(url , {**data , **inline}).status_code , 302)
         stay.refresh_from_db()
         self.assertEqual((stay.total_price , stay.owner , stay.booked_pets.count()) , (250 , None , 1))
+
+
+# the photos are deleted after the change is saved , so it can't run inside one transaction like the other tests
+class CheckInTests(TransactionTestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = override_settings(PRIVATE_MEDIA_ROOT=folder.name)
+        settings.enable()
+        self.addCleanup(settings.disable)
+
+        self.client = APIClient()
+        self.alice = create_user('alice')
+        self.sara = create_sitter('sara')
+        self.stay = create_request(self.alice , self.sara , [create_pet(self.alice)] , 0 , 3 , status='accepted')
+        self.url = f'{URL}{self.stay.pk}/check-ins/'
+
+    # handed over this many days ago
+    def start(self , days=0 , **kwargs):
+        time = django_timezone.now() - timedelta(days=days)
+        SittingRequest.objects.filter(pk=self.stay.pk).update(**{
+            'start_date': day(-days) , 'owner_confirmed_handover_at': time , 'sitter_confirmed_handover_at': time , 'handed_over_at': time
+            , **kwargs
+        })
+
+    def send(self , user=None , **data):
+        self.client.force_authenticate(user or self.sara)
+        return self.client.post(self.url , {'photo': photo() , **data} , format='multipart')
+
+    def missed(self):
+        self.client.force_authenticate(self.alice)
+        return self.client.get(self.url).data['missed_days']
+
+    def test_send_and_list(self):
+        self.start()
+        first = self.send()
+        self.assertEqual((first.status_code , first.data['note'] , first.data['day']) , (201 , '' , str(today())))
+        second = self.send(note='she ate everything')
+        for user in (self.alice , self.sara):
+            self.client.force_authenticate(user)
+            res = self.client.get(self.url)
+            self.assertEqual([item['id'] for item in res.data['results']] , [second.data['id'] , first.data['id']])
+            self.assertEqual(res.data['results'][0]['note'] , 'she ate everything')
+
+    def test_only_the_sitter_can_send_and_nobody_else_can_see(self):
+        self.start()
+        link = self.send().data['photo']
+        self.assertEqual(self.send(self.alice).status_code , 403)
+        # a sitter of the same owner in another stay isn't enough
+        omar = create_sitter('omar')
+        other = create_request(self.alice , omar , [create_pet(self.alice)] , 0 , 3 , status='accepted')
+        self.assertEqual(self.send(omar).status_code , 404)
+        for url in (self.url , link , link.replace(f'/{self.stay.pk}/check-ins' , f'/{other.pk}/check-ins')):
+            self.assertEqual(self.client.get(url).status_code , 404 , url)
+        self.client.force_authenticate(None)
+        for url in (self.url , link):
+            self.assertEqual(self.client.get(url).status_code , 401 , url)
+        self.assertEqual(self.client.post(self.url).status_code , 401)
+        self.assertEqual(CheckIn.objects.count() , 1)
+
+    def test_cannot_be_edited_or_deleted(self):
+        self.start()
+        pk = self.send().data['id']
+        for method in (self.client.put , self.client.patch , self.client.delete):
+            self.assertEqual(method(self.url).status_code , 405)
+            self.assertEqual(method(f'{self.url}{pk}/photo/').status_code , 405)
+            self.assertEqual(method(f'{self.url}{pk}/').status_code , 404)
+
+    def test_the_photo_is_private_and_clean(self):
+        self.start()
+        for file_format in ('PNG' , 'JPEG' , 'WEBP'):
+            exif = location_exif() if file_format == 'JPEG' else None
+            link = self.send(photo=photo(file_format , exif=exif)).data['photo']
+            self.assertNotIn('/media/' , link)
+            for user in (self.alice , self.sara):
+                self.client.force_authenticate(user)
+                res = self.client.get(link , HTTP_ACCEPT='image/*')
+                self.assertEqual((res.status_code , res['Content-Type'] , res['Cache-Control'])
+                                 , (200 , f'image/{file_format.lower()}' , 'private'))
+                with Image.open(io.BytesIO(b''.join(res.streaming_content))) as image:
+                    self.assertEqual((image.format , len(image.getexif())) , (file_format , 0))
+        with self.assertRaises(ValueError):
+            CheckIn.objects.first().photo.url
+
+    def test_invalid_check_ins(self):
+        self.start()
+        for data in ({'photo': ''} , {'photo': 'x'} , {'photo': photo('GIF')} , {'note': 'x' * 1001}):
+            self.assertEqual(self.send(**data).status_code , 400 , data)
+        self.assertFalse(CheckIn.objects.exists())
+
+    def test_only_while_the_pets_are_with_the_sitter(self):
+        # accepted , but nobody confirmed the handover
+        self.assertEqual(self.send().status_code , 400)
+        now = django_timezone.now()
+        for kwargs , code in (
+            # one confirmation is enough , so the sitter doesn't have to wait for the owner
+            ({'owner_confirmed_handover_at': None , 'handed_over_at': now + HOUR} , 201)
+            , ({} , 201) , ({'end_date': day(-1)} , 201) , ({'status': 'disputed' , 'disputed_at': now} , 201)
+            , ({'status': 'disputed' , 'owner_confirmed_return_at': now} , 400)
+            , ({'owner_confirmed_return_at': now , 'returned_at': now + HOUR} , 400)
+            , ({'sitter_confirmed_return_at': now , 'returned_at': now + HOUR} , 400)
+            # closed by an admin
+            , ({'returned_at': now , 'disputed_at': now - HOUR} , 400)
+        ):
+            reset = {'status': 'accepted' , 'end_date': day(3) , 'owner_confirmed_return_at': None
+                     , 'sitter_confirmed_return_at': None , 'returned_at': None , 'disputed_at': None}
+            self.start(5 , **{**reset , **kwargs})
+            self.assertEqual(self.send().status_code , code , kwargs)
+
+    def test_missed_days(self):
+        self.assertEqual(self.missed() , [])
+        # the handover was today , then yesterday
+        for days in (0 , 1):
+            self.start(days)
+            self.assertEqual(self.missed() , [])
+        self.start(4)
+        self.assertEqual(self.missed() , [day(-3) , day(-2) , day(-1)])
+        CheckIn.objects.create(sitting_request=self.stay , day=day(-2) , photo='x.png')
+        self.assertEqual(self.missed() , [day(-3) , day(-1)])
+        # today's doesn't replace yesterday's
+        self.send()
+        self.assertEqual(self.missed() , [day(-3) , day(-1)])
+
+    def test_missed_days_start_from_the_first_confirmation(self):
+        now = django_timezone.now()
+        self.start(4 , owner_confirmed_handover_at=now - timedelta(days=2))
+        self.assertEqual(len(self.missed()) , 3)
+        # the old stays don't have confirmations , so their sitters couldn't send anything
+        self.start(4 , owner_confirmed_handover_at=None , sitter_confirmed_handover_at=None)
+        self.assertEqual(self.missed() , [])
+
+    def test_missed_days_stop_at_the_end(self):
+        time = django_timezone.now() - timedelta(days=2)
+        for field in ('owner_confirmed_return_at' , 'sitter_confirmed_return_at' , 'returned_at' , 'disputed_at'):
+            self.start(4 , **{**dict.fromkeys(('owner_confirmed_return_at' , 'sitter_confirmed_return_at' , 'returned_at' , 'disputed_at'))
+                              , field: time})
+            self.assertEqual(self.missed() , [day(-3)] , field)
+
+    def test_days_follow_the_time_in_egypt(self):
+        # the first is still the 1st in egypt , and the second is already the 2nd
+        times = [datetime(2027 , 1 , 1 , hour , tzinfo=timezone.utc) for hour in (21 , 23)]
+        self.start(owner_confirmed_handover_at=times[0] , sitter_confirmed_handover_at=times[0] , handed_over_at=times[0]
+                   , start_date='2027-01-01' , end_date='2027-01-09')
+        for time , expected in zip(times , ('2027-01-01' , '2027-01-02')):
+            with mock.patch('django.utils.timezone.now' , return_value=time):
+                self.assertEqual(self.send().data['day'] , expected)
+
+    def test_daily_limit(self):
+        self.start()
+        for _ in range(CheckIn.DAILY_LIMIT - 1):
+            CheckIn.objects.create(sitting_request=self.stay , photo='x.png')
+        CheckIn.objects.create(sitting_request=self.stay , photo='x.png' , day=day(-1))
+
+        def send():
+            client = APIClient()
+            client.force_authenticate(self.sara)
+            return client.post(self.url , {'photo': photo()} , format='multipart').status_code
+
+        self.assertEqual(sorted(run_together(send , times=4)) , [201] + [400] * 3)
+
+    def test_kept_until_both_accounts_are_deleted(self):
+        self.start()
+        self.send()
+        SittingRequest.objects.update(returned_at=django_timezone.now())
+        path = CheckIn.objects.get().photo.path
+        self.sara.delete()
+        self.client.force_authenticate(self.alice)
+        self.assertEqual(len(self.client.get(self.url).data['results']) , 1)
+        self.assertTrue(os.path.exists(path))
+        self.alice.delete()
+        self.assertFalse(CheckIn.objects.exists())
+        self.assertFalse(os.path.exists(path))
+
+    def test_admin_pages(self):
+        self.start()
+        pk = self.send(note='she ate everything').data['id']
+        link = f'/admin/stays/sittingrequest/check-ins/{pk}/photo/'
+        client = Client()
+        self.assertEqual(client.get(link).status_code , 302)
+        # the staff also need the permission
+        client.force_login(create_user('helper' , is_staff=True))
+        self.assertEqual(client.get(link).status_code , 403)
+        client.force_login(create_user('admin' , is_staff=True , is_superuser=True))
+        page = client.get(f'/admin/stays/sittingrequest/{self.stay.pk}/change/')
+        self.assertContains(page , 'she ate everything')
+        self.assertContains(page , link)
+        self.assertEqual(client.get(link)['Content-Type'] , 'image/png')
 
 
 # the requests that were sent before a change to the tables

@@ -12,6 +12,7 @@ db.sqlite3
 
 # uploaded files
 media/
+private_media/
 
 # frontend
 node_modules/

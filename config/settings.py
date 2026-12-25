@@ -231,6 +231,8 @@ STATIC_URL = 'static/'
 # Uploaded files (profile pictures , post images)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.getenv('MEDIA_ROOT' , BASE_DIR / 'media')
+# the photos that aren't public , they must never be served without checking the user (check config/storage.py)
+PRIVATE_MEDIA_ROOT = os.getenv('PRIVATE_MEDIA_ROOT' , BASE_DIR / 'private_media')
 
 # Emails
 # printed in the terminal by default , set EMAIL_BACKEND to django.core.mail.backends.smtp.EmailBackend to send them

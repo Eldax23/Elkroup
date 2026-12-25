@@ -8,6 +8,7 @@ venv/
 .venv/
 db.sqlite3
 media/
+private_media/
 node_modules/
 dist/
 Dockerfile
