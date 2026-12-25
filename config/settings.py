@@ -136,7 +136,8 @@ INSTALLED_APPS = [
     'apps.chat',
     'apps.pets',
     'apps.sitters',
-    'apps.stays'
+    'apps.stays',
+    'apps.notifications'
 ]
 
 MIDDLEWARE = [

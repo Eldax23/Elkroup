@@ -8,6 +8,7 @@ from rest_framework.exceptions import PermissionDenied , ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.notifications.models import Notification
 from apps.pets.models import Pet
 from apps.sitters.models import SitterProfile
 from apps.users.models import User
@@ -19,6 +20,7 @@ from .serializers import (
 
 Status = SittingRequest.Status
 Side = SittingRequest.Side
+Kind = Notification.Kind
 
 
 # list the requests you sent or received , or send a new one , ex: /sitting-requests/?role=sitter&status=pending
@@ -50,7 +52,9 @@ class SittingRequestListView(generics.ListCreateAPIView):
 
         serializer = SendSittingRequestSerializer(data=request.data , context=self.get_serializer_context())
         serializer.is_valid(raise_exception=True)
-        return Response(self.get_serializer(serializer.save()).data , status=status.HTTP_201_CREATED)
+        sitting_request = serializer.save()
+        Notification.send(sitting_request.sitter , Kind.REQUEST_RECEIVED , sitting_request , request.user)
+        return Response(self.get_serializer(sitting_request).data , status=status.HTTP_201_CREATED)
 
 
 # only the owner and the sitter can see it
@@ -66,6 +70,9 @@ class SittingRequestDetailView(generics.RetrieveAPIView):
 
 # the base of the actions that change the status of a request
 class SittingRequestActionView(APIView):
+    # what the other side is told
+    kind = None
+
     @transaction.atomic
     def post(self , request , pk):
         # locked , so accepting and cancelling at the same time can't both work
@@ -73,6 +80,7 @@ class SittingRequestActionView(APIView):
         sitting_request = get_object_or_404(sitting_requests , pk=pk)
         self.change(sitting_request)
         sitting_request.save()
+        Notification.send(sitting_request.other_side(request.user) , self.kind , sitting_request , request.user)
         data = SittingRequestSerializer(sitting_request , context={'request': request}).data
         return Response(data)
 
@@ -90,6 +98,8 @@ class SittingRequestActionView(APIView):
     post=extend_schema(summary='Accept a sitting request that you received' , request=None , responses=SittingRequestSerializer),
 )
 class AcceptSittingRequestView(SittingRequestActionView):
+    kind = Kind.REQUEST_ACCEPTED
+
     def change(self , sitting_request):
         self.check_can_answer(sitting_request)
         if not sitting_request.owner.is_active:
@@ -117,6 +127,8 @@ class AcceptSittingRequestView(SittingRequestActionView):
     post=extend_schema(summary='Decline a sitting request that you received' , request=None , responses=SittingRequestSerializer),
 )
 class DeclineSittingRequestView(SittingRequestActionView):
+    kind = Kind.REQUEST_DECLINED
+
     def change(self , sitting_request):
         self.check_can_answer(sitting_request)
         sitting_request.status = Status.DECLINED
@@ -128,6 +140,8 @@ class DeclineSittingRequestView(SittingRequestActionView):
                        , responses=SittingRequestSerializer),
 )
 class CancelSittingRequestView(SittingRequestActionView):
+    kind = Kind.REQUEST_CANCELLED
+
     def change(self , sitting_request):
         current = sitting_request.current_status
         side = sitting_request.side_of(self.request.user)
@@ -150,6 +164,8 @@ class CancelSittingRequestView(SittingRequestActionView):
                        , responses=SittingRequestSerializer),
 )
 class ConfirmHandoverView(SittingRequestActionView):
+    kind = Kind.HANDOVER_CONFIRMED
+
     def change(self , sitting_request):
         side = sitting_request.side_of(self.request.user)
         if sitting_request.current_status != Status.ACCEPTED:
@@ -169,11 +185,16 @@ class ConfirmHandoverView(SittingRequestActionView):
                        , request=None , responses=SittingRequestSerializer),
 )
 class RejectHandoverView(SittingRequestActionView):
+    kind = Kind.HANDOVER_REJECTED
+
     def change(self , sitting_request):
         if sitting_request.current_status != Status.ACCEPTED or not sitting_request.handed_over_at:
             raise ValidationError({'detail': 'there is no handover waiting for a confirmation'})
 
         sitting_request.reject_handover(sitting_request.side_of(self.request.user))
+        # it can also become a problem , or cancel the request
+        others = {Status.DISPUTED: Kind.PROBLEM_REPORTED , Status.CANCELLED: Kind.REQUEST_CANCELLED}
+        self.kind = others.get(sitting_request.status , self.kind)
 
 
 # can be before the last day or after it
@@ -183,6 +204,8 @@ class RejectHandoverView(SittingRequestActionView):
                        , request=None , responses=SittingRequestSerializer),
 )
 class ConfirmReturnView(SittingRequestActionView):
+    kind = Kind.RETURN_CONFIRMED
+
     def change(self , sitting_request):
         current = sitting_request.current_status
         # the pets can come back while the handover still waits for the other side
@@ -202,6 +225,8 @@ class ConfirmReturnView(SittingRequestActionView):
                        , request=DisputeSerializer , responses=SittingRequestSerializer),
 )
 class DisputeView(SittingRequestActionView):
+    kind = Kind.PROBLEM_REPORTED
+
     def change(self , sitting_request):
         current = sitting_request.current_status
         # the pets can already be with the sitter while the handover waits for the other side
@@ -255,6 +280,7 @@ class CheckInListView(generics.ListCreateAPIView):
         stay = self.get_stay(SittingRequest.objects.select_for_update(no_key=True))
         self.check_can_send(stay)
         serializer.save(sitting_request=stay)
+        Notification.send(stay.owner , Kind.CHECK_IN_SENT , stay , self.request.user)
 
 
 # also used by the admin pages , the caller has to check who is asking

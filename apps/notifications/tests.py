@@ -1,0 +1,262 @@
+import os
+from datetime import timedelta
+from unittest import mock , skipUnless
+
+from channels.db import database_sync_to_async
+from channels.layers import channel_layers
+from channels.testing import WebsocketCommunicator
+from django.conf import settings
+from django.test import Client , TransactionTestCase , override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient , APITestCase
+from rest_framework_simplejwt.tokens import AccessToken
+
+from apps.stays.models import SittingRequest
+from apps.stays.tests import create_pet , create_request , create_sitter , create_user , day
+from apps.users.models import User
+from config.asgi import application
+from config.testing import photo
+from .models import Notification
+
+URL = '/api/notifications/'
+Kind = Notification.Kind
+
+
+class NotificationTestCase(APITestCase):
+    def setUp(self):
+        self.alice , self.sara = create_user('alice') , create_sitter('sara')
+        self.cat = create_pet(self.alice)
+
+    def create_stay(self , **kwargs):
+        return create_request(self.alice , self.sara , [self.cat] , 0 , 3 , **{'status': 'accepted' , **kwargs})
+
+    def act(self , user , stay , action , data=None):
+        self.client.force_authenticate(user)
+        res = self.client.post(f'/api/sitting-requests/{stay.pk}/{action}/' , data , format='json')
+        self.assertEqual(res.status_code , 200 , (action , res.data))
+
+    # who received what since the last time , and who did it
+    def sent(self):
+        sent = [(n.user.username , n.kind , n.actor and n.actor.username) for n in Notification.objects.order_by('pk')]
+        Notification.objects.all().delete()
+        return sent
+
+
+class StayNotificationTests(NotificationTestCase):
+    def test_sending_and_answering_a_request(self):
+        self.client.force_authenticate(self.alice)
+        data = {'sitter': 'sara' , 'pets': [self.cat.pk] , 'start_date': day(1) , 'end_date': day(3)}
+        self.assertEqual(self.client.post('/api/sitting-requests/' , data , format='json').status_code , 201)
+        self.assertEqual(self.sent() , [('sara' , 'request_received' , 'alice')])
+        self.act(self.sara , SittingRequest.objects.get() , 'accept')
+        self.assertEqual(self.sent() , [('alice' , 'request_accepted' , 'sara')])
+        self.act(self.sara , SittingRequest.objects.get() , 'cancel')
+        self.assertEqual(self.sent() , [('alice' , 'request_cancelled' , 'sara')])
+        self.act(self.sara , self.create_stay(status='pending') , 'decline')
+        self.assertEqual(self.sent() , [('alice' , 'request_declined' , 'sara')])
+
+    def test_the_stay(self):
+        stay = self.create_stay()
+        for user , action , expected in (
+            (self.sara , 'handover/confirm' , ('alice' , 'handover_confirmed' , 'sara'))
+            , (self.alice , 'handover/reject' , ('sara' , 'handover_rejected' , 'alice'))
+            , (self.sara , 'handover/confirm' , ('alice' , 'handover_confirmed' , 'sara'))
+            , (self.alice , 'handover/confirm' , ('sara' , 'handover_confirmed' , 'alice'))
+            , (self.alice , 'dispute' , ('sara' , 'problem_reported' , 'alice'))
+            # still a confirmation , even if the stay stays disputed
+            , (self.sara , 'return/confirm' , ('alice' , 'return_confirmed' , 'sara'))
+        ):
+            self.act(user , stay , action , {'reason': 'x'})
+            self.assertEqual(self.sent() , [expected])
+
+    def test_rejecting_a_handover_can_end_differently(self):
+        now = timezone.now()
+        waiting = {'owner_confirmed_handover_at': now , 'handed_over_at': now + timedelta(hours=1)}
+        # too late to confirm it again
+        self.act(self.sara , self.create_stay(**waiting) , 'handover/confirm')
+        late = self.create_stay(**waiting)
+        SittingRequest.objects.filter(pk=late.pk).update(start_date=day(-2))
+        returned = self.create_stay(**waiting , owner_confirmed_return_at=now , returned_at=now + timedelta(hours=1))
+        self.sent()
+        self.act(self.sara , late , 'handover/reject')
+        self.act(self.sara , returned , 'handover/reject')
+        self.assertEqual(self.sent() , [('alice' , 'problem_reported' , 'sara') , ('alice' , 'request_cancelled' , 'sara')])
+
+    def test_refused_actions_dont_notify(self):
+        stay = self.create_stay()
+        self.client.force_authenticate(self.sara)
+        for action in ('accept' , 'handover/reject' , 'return/confirm' , 'dispute' , 'check-ins'):
+            self.assertEqual(self.client.post(f'/api/sitting-requests/{stay.pk}/{action}/').status_code , 400 , action)
+        self.assertEqual(self.sent() , [])
+
+    def test_closing_a_problem_tells_both_sides(self):
+        stay = self.create_stay(status='disputed')
+        client = Client()
+        client.force_login(create_user('admin' , is_staff=True , is_superuser=True))
+        client.post('/admin/stays/sittingrequest/' , {'action': 'close_disputes' , '_selected_action': [stay.pk]})
+        self.assertEqual(self.sent() , [('alice' , 'problem_closed' , None) , ('sara' , 'problem_closed' , None)])
+
+    def test_deleting_an_account_tells_the_other_side(self):
+        self.create_stay()
+        self.create_stay(handed_over_at=timezone.now())
+        self.create_stay(status='declined')
+        self.sara.delete()
+        self.assertCountEqual(self.sent() , [('alice' , 'request_cancelled' , None) , ('alice' , 'problem_reported' , None)])
+
+    def test_nobody_left_to_tell(self):
+        stay = self.create_stay(handed_over_at=timezone.now() , owner_confirmed_handover_at=timezone.now())
+        self.sara.delete()
+        self.sent()
+        self.act(self.alice , stay , 'return/confirm')
+        self.assertEqual(self.sent() , [])
+
+
+class ReadNotificationTests(NotificationTestCase):
+    def notify(self , user , times=1):
+        stay = self.create_stay()
+        for _ in range(times):
+            Notification.send(user , Kind.REQUEST_ACCEPTED , stay , self.sara)
+
+    def test_list(self):
+        self.notify(self.alice , 25)
+        self.notify(self.sara)
+        self.client.force_authenticate(self.alice)
+        # the notifications with their actors , and the count
+        with self.assertNumQueries(2):
+            page = self.client.get(URL).data
+        self.assertEqual((len(page['results']) , page['unread_count']) , (20 , 25))
+        first = page['results'][0]
+        self.assertEqual((first['kind'] , first['actor'] , first['read_at']) , ('request_accepted' , 'sara' , None))
+        self.assertEqual(first['sitting_request'] , SittingRequest.objects.earliest('pk').pk)
+        self.assertGreater(first['id'] , page['results'][1]['id'])
+        self.assertEqual(len(self.client.get(page['next']).data['results']) , 5)
+
+        # deleting the actor keeps them
+        self.sara.delete()
+        self.assertIsNone(self.client.get(URL).data['results'][-1]['actor'])
+
+    def test_mark_as_read(self):
+        self.notify(self.alice , 3)
+        self.notify(self.sara)
+        ids = list(Notification.objects.order_by('pk').values_list('pk' , flat=True))
+        self.client.force_authenticate(self.alice)
+
+        def read(data=None):
+            return self.client.post(f'{URL}read/' , data , format='json')
+
+        # the last one is for sara
+        self.assertEqual(read({'ids': [ids[0] , ids[3] , 999999]}).data , {'unread_count': 2})
+        first = Notification.objects.get(pk=ids[0]).read_at
+        for data in ({'ids': []} , {'ids': 'x'} , {'ids': [2 ** 70]} , {'ids': list(range(1 , 102))}):
+            self.assertEqual(read(data).status_code , 400 , data)
+        self.assertEqual(read().data , {'unread_count': 0})
+        # reading it again doesn't change when it was read
+        self.assertEqual(Notification.objects.get(pk=ids[0]).read_at , first)
+        self.assertIsNone(Notification.objects.get(pk=ids[3]).read_at)
+
+    def test_anonymous_users_get_401(self):
+        self.assertEqual(self.client.get(URL).status_code , 401)
+        self.assertEqual(self.client.post(f'{URL}read/').status_code , 401)
+
+
+# deleting the users has to be saved for real , because the database checks the links at the end
+class DeletedAccountsTests(TransactionTestCase):
+    def test_deleting_both_accounts_together(self):
+        alice , sara = create_user('alice') , create_sitter('sara')
+        create_request(alice , sara , [create_pet(alice)] , 0 , 3 , status='accepted' , handed_over_at=timezone.now())
+        create_request(alice , sara , [create_pet(alice)] , 0 , 3 , status='accepted')
+        User.objects.all().delete()
+        self.assertEqual(SittingRequest.objects.get().status , 'disputed')
+        self.assertFalse(Notification.objects.exists())
+
+
+# using the in memory layer so the tests don't need redis
+@override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
+class LiveNotificationTests(TransactionTestCase):
+    def setUp(self):
+        # each test runs in its own event loop , so it needs its own channel layer
+        channel_layers.backends.clear()
+        self.alice , self.sara = create_user('alice') , create_sitter('sara')
+        self.stay = create_request(self.alice , self.sara , [create_pet(self.alice)] , 0 , 3 , status='accepted')
+
+    async def open(self , user=None , path='notifications'):
+        token = AccessToken.for_user(user) if user else ''
+        socket = WebsocketCommunicator(application , f'/ws/{path}/?token={token}' , headers=[(b'origin' , b'http://localhost:5173')])
+        return socket , (await socket.connect(timeout=5))[0]
+
+    @database_sync_to_async
+    def confirm_handover(self):
+        client = APIClient()
+        client.force_authenticate(self.sara)
+        return client.post(f'/api/sitting-requests/{self.stay.pk}/handover/confirm/').status_code
+
+    async def test_only_the_receiver_gets_it_in_all_his_pages(self):
+        first , _ = await self.open(self.alice)
+        second , _ = await self.open(self.alice)
+        sara , _ = await self.open(self.sara)
+        self.assertEqual(await self.confirm_handover() , 200)
+        for socket in (first , second):
+            event = await socket.receive_json_from(timeout=5)
+            self.assertEqual((event['type'] , event['kind'] , event['actor'] , event['sitting_request'] , event['read_at'])
+                             , ('notification' , 'handover_confirmed' , 'sara' , self.stay.pk , None))
+            self.assertEqual(event['id'] , (await Notification.objects.aget()).pk)
+        self.assertTrue(await sara.receive_nothing())
+        for socket in (first , second , sara):
+            await socket.disconnect()
+
+    async def test_check_ins_are_sent_live(self):
+        await self.confirm_handover()
+        alice , _ = await self.open(self.alice)
+
+        def send():
+            client = APIClient()
+            client.force_authenticate(self.sara)
+            with mock.patch('config.storage.PrivateStorage._save' , return_value='x.png'):
+                return client.post(f'/api/sitting-requests/{self.stay.pk}/check-ins/' , {'photo': photo()} , format='multipart').status_code
+
+        self.assertEqual(await database_sync_to_async(send)() , 201)
+        self.assertEqual((await alice.receive_json_from(timeout=5))['kind'] , 'check_in_sent')
+        await alice.disconnect()
+
+    async def test_anonymous_and_banned_users_are_rejected(self):
+        self.assertFalse((await self.open())[1])
+        await User.objects.filter(pk=self.alice.pk).aupdate(is_active=False)
+        self.assertFalse((await self.open(self.alice))[1])
+        # the middleware checked him just before the ban
+        with mock.patch('apps.chat.middleware.JWTAuthentication') as authentication:
+            authentication.return_value.get_user.return_value = self.alice
+            self.assertFalse((await self.open(self.alice))[1])
+
+    async def test_banned_users_are_disconnected(self):
+        alice , _ = await self.open(self.alice)
+        self.alice.is_active = False
+        await self.alice.asave()
+        self.assertEqual(await alice.receive_output(timeout=5) , {'type': 'websocket.close' , 'code': 4001})
+
+    async def test_banned_users_get_nothing_when_the_event_is_lost(self):
+        alice , _ = await self.open(self.alice)
+        # update doesn't send the event
+        await User.objects.filter(pk=self.alice.pk).aupdate(is_active=False)
+        await self.confirm_handover()
+        self.assertEqual(await alice.receive_output(timeout=5) , {'type': 'websocket.close' , 'code': 4001})
+
+    async def test_messages_from_the_client_are_ignored(self):
+        alice , _ = await self.open(self.alice)
+        await alice.send_to(text_data='not json')
+        await alice.send_to(bytes_data=b'123')
+        await self.confirm_handover()
+        self.assertEqual((await alice.receive_json_from(timeout=5))['kind'] , 'handover_confirmed')
+        await alice.disconnect()
+
+    # the change is already saved , so it can't fail
+    async def test_actions_work_when_redis_is_down(self):
+        with mock.patch('config.live.get_channel_layer' , side_effect=ConnectionRefusedError):
+            self.assertEqual(await self.confirm_handover() , 200)
+        self.assertEqual(await Notification.objects.acount() , 1)
+
+
+# same tests but with the actual redis layer from settings.py , needs a running redis
+@skipUnless(os.getenv('TEST_REDIS') , 'TEST_REDIS is not set')
+@override_settings(CHANNEL_LAYERS=settings.CHANNEL_LAYERS)
+class RedisLiveNotificationTests(LiveNotificationTests):
+    pass

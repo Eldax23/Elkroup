@@ -1,16 +1,13 @@
-from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
 from .models import Room , Message
-from .signals import user_group
-from rest_framework.exceptions import AuthenticationFailed
-from rest_framework_simplejwt.authentication import JWTAuthentication
+from config.live import LiveConsumer , user_group
 import json
 import logging
 
 logger = logging.getLogger(__name__)
 
 
-class ChatConsumer(AsyncWebsocketConsumer):
+class ChatConsumer(LiveConsumer):
 
     # triggers when connected to the websocket
     async def connect(self):
@@ -224,20 +221,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         if not event['online'] and event['user_id'] == self.user.id:
             await self.channel_layer.group_send(self.room_group , me)
 
-
-    # the user got banned , deleted or changed his password (check signals.py)
-    async def logged_out(self , event):
-        await self.close(code=4001)
-
-
-    # false if he got banned , deleted or changed his password after opening the chat
-    @database_sync_to_async
-    def is_logged_in(self):
-        try:
-            JWTAuthentication().get_user(self.scope['access_token'])
-            return True
-        except AuthenticationFailed:
-            return False
 
     # check whether a user a member of this room or no
     @database_sync_to_async
