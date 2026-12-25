@@ -13,6 +13,7 @@ Who can see and change what. Every endpoint needs a login, except registering, l
 | Care sheet | The owner, and a sitter who accepted the pet until it is back home | The owner |
 | Sitter profile | Any user, unless the sitter is banned | The sitter |
 | Sitting request | Its owner and its sitter | Depends on the action, see below |
+| Check-ins and their photos | The owner and the sitter of the stay, and the admins | Nobody, after sending |
 | Chat room and messages | Its members | The sender, for their own messages |
 
 A sitter profile only shows the governorate and the area. The app never asks for the address, the owner and the sitter share it in the chat.
@@ -28,6 +29,7 @@ A sitter profile only shows the governorate and the area. The app never asks for
 | Reject the handover | Until it's complete | Until it's complete |
 | Confirm the return | After the handover | After the handover |
 | Report a problem | From the first handover confirmation until the stay is over | The same |
+| Send a check-in | — | From the first handover confirmation until someone confirms the return |
 
 Only an admin can close a reported problem.
 
@@ -38,7 +40,6 @@ It's needed to become a sitter and to send a request. Everything else works with
 
 | Data | Who can see it | Who can change it |
 |---|---|---|
-| Check-ins | The owner and the sitter of the stay | Nobody, after sending |
 | Notifications | The user who received them | The user, to mark them as read |
 | Reviews | Any user, after both sides wrote one or 14 days passed | Nobody, after sending |
 | Vouches | Any user | The user who wrote it |

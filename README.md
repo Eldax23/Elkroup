@@ -2,7 +2,7 @@
 
 A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
 
-Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, and real-time chat work today, along with a social feed for pets. Daily check-ins, reviews and the website are next.
+Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, daily check-ins, and real-time chat work today, along with a social feed for pets. Notifications, reviews and the website are next.
 
 The design is in [`docs/`](docs):
 
@@ -75,6 +75,8 @@ The design is in [`docs/`](docs):
 - Either side can cancel an accepted request until the handover is confirmed
 - Both sides confirm the handover and the return, and one is enough if the other doesn't object in time
 - Either side can report a problem during the stay, which waits for an admin
+- The sitter sends check-ins with a photo and a note, and the owner sees which days were missed
+- The photos of the check-ins are private, only the two sides and the admins can open them
 - Past stays are kept after a pet or one of the two accounts is deleted
 
 ### Real-time Chat
@@ -102,7 +104,7 @@ The design is in [`docs/`](docs):
 │   ├── chat/        # rooms, messages, WS consumers, test template
 │   ├── pets/        # pet profiles, photos, owner history, care sheets
 │   ├── sitters/     # sitter profiles and their list
-│   └── stays/       # sitting requests
+│   └── stays/       # sitting requests, check-ins
 ├── docs/            # design and roadmap
 ├── manage.py
 └── requirements.txt
@@ -267,6 +269,16 @@ The design is in [`docs/`](docs):
 | `pet_id` | FK → pet | `null` if the pet was deleted |
 | `name`, `species` | varchar | saved when the request was sent |
 | unique together | — | `(sitting_request, pet)` |
+
+### stays\_checkin
+| Column | Type | Notes |
+|---|---|---|
+| `id` | integer | primary key |
+| `sitting_request_id` | FK → sitting request | |
+| `day` | date | the day in Egypt when it was sent |
+| `photo` | varchar | file path, in the private folder |
+| `note` | text | optional |
+| `created_at` | datetime | auto-set on create |
 
 ---
 
@@ -482,6 +494,9 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/sitting-requests/:id/handover/reject/` | `PRIVATE` | Say that the handover didn't happen, before both sides confirm it or 24 hours pass |
 | `POST` | `/api/sitting-requests/:id/return/confirm/` | `PRIVATE` | Confirm that the pets are back home, the stay is over after both sides do it or 48 hours pass |
 | `POST` | `/api/sitting-requests/:id/dispute/` | `PRIVATE` | Report a problem in a stay — body: `{ "reason": "..." }` |
+| `GET` | `/api/sitting-requests/:id/check-ins/` | `PRIVATE` | Paginated check-ins of a stay, newest first, with the `missed_days` |
+| `POST` | `/api/sitting-requests/:id/check-ins/` | `PRIVATE` | Send a check-in as the sitter — `photo` file (JPEG, PNG or WebP, up to 10 MB) and an optional `note`, at most 10 a day |
+| `GET` | `/api/sitting-requests/:id/check-ins/:check_in_id/photo/` | `PRIVATE` | Get the photo of a check-in |
 
 ---
 

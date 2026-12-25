@@ -40,6 +40,14 @@ stateDiagram-v2
 - The stay waits for an admin, who closes it from the admin pages. Then it becomes `returned`, and the report stays with it.
 - The return can still be confirmed in the meantime. It doesn't close the report, but the owner's confirmation closes the care sheet.
 
+### Check-ins
+- The sitter sends a photo with an optional note, up to 10 times a day. One is enough for the day.
+- They can be sent from the first handover confirmation until either side confirms the return, even if the pets are late or a problem was reported.
+- Every full day without a check-in is shown as missed. The days of the handover and the return don't need one, and today isn't missed until it ends.
+- After a problem is reported, the next days aren't counted as missed.
+- They can't be edited or deleted, because they are the record of the stay. An admin can see them with the request.
+- The photos show the sitter's home, so they don't have a public link.
+
 ### Rules that follow from this
 - **Care sheet:** visible to the sitter from accepting until the owner confirms the return or the return is complete. If the handover was missed, it closes with it.
 - **Late return:** the stay stays `in_progress` after its last day until the return is confirmed, so the sitter keeps the care sheet while they still have the pet. Until then, the pet and the sitter's place are booked for tonight.
@@ -51,11 +59,6 @@ stateDiagram-v2
 - The name and species of each pet are saved with the request, so a past stay still shows them after the pet is deleted. The photos and the care sheet aren't kept.
 
 ## Planned
-
-### Check-ins
-- The sitter sends a check-in for each day, with a note and a photo.
-- A day without a check-in is shown to the owner as missed.
-- Check-ins can't be edited or deleted, because they are the record of the stay. An admin can see them when there is a problem.
 
 ### Meet-up
 Before accepting, either side can suggest a time to meet. It's optional and doesn't change the status of the request.
