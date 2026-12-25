@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.urls import path , reverse
 from django.utils.html import format_html
 
+from apps.notifications.models import Notification
 from .models import BookedPet , CheckIn , SittingRequest
 from .views import check_in_photo_response
 
@@ -62,6 +63,8 @@ class SittingRequestAdmin(admin.ModelAdmin):
         for sitting_request in disputed:
             sitting_request.close_dispute()
             sitting_request.save()
+            for user in (sitting_request.owner , sitting_request.sitter):
+                Notification.send(user , Notification.Kind.PROBLEM_CLOSED , sitting_request)
             # so the history of the stay shows which admin closed it
             self.log_change(request , sitting_request , 'closed the dispute')
         self.message_user(request , f'{len(disputed)} disputes were closed' , messages.SUCCESS)

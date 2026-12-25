@@ -14,6 +14,7 @@ Who can see and change what. Every endpoint needs a login, except registering, l
 | Sitter profile | Any user, unless the sitter is banned | The sitter |
 | Sitting request | Its owner and its sitter | Depends on the action, see below |
 | Check-ins and their photos | The owner and the sitter of the stay, and the admins | Nobody, after sending |
+| Notifications | The user who received them | The user, to mark them as read |
 | Chat room and messages | Its members | The sender, for their own messages |
 
 A sitter profile only shows the governorate and the area. The app never asks for the address, the owner and the sitter share it in the chat.
@@ -40,7 +41,6 @@ It's needed to become a sitter and to send a request. Everything else works with
 
 | Data | Who can see it | Who can change it |
 |---|---|---|
-| Notifications | The user who received them | The user, to mark them as read |
 | Reviews | Any user, after both sides wrote one or 14 days passed | Nobody, after sending |
 | Vouches | Any user | The user who wrote it |
 | Reports | The admins and the user who sent it | The admins |
