@@ -1,12 +1,15 @@
 from django.contrib import admin , messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.shortcuts import get_object_or_404
+from django.urls import path , reverse
+from django.utils.html import format_html
 
-from .models import BookedPet , SittingRequest
+from .models import BookedPet , CheckIn , SittingRequest
+from .views import check_in_photo_response
 
 
-# the pets are saved with their names when the request is sent , so they can only be viewed
-class BookedPetInline(admin.TabularInline):
-    model = BookedPet
+class ReadOnlyInline(admin.TabularInline):
     extra = 0
     can_delete = False
 
@@ -15,6 +18,23 @@ class BookedPetInline(admin.TabularInline):
 
     def has_change_permission(self , request , obj=None):
         return False
+
+
+# the pets are saved with their names when the request is sent , so they can only be viewed
+class BookedPetInline(ReadOnlyInline):
+    model = BookedPet
+
+
+# the record of the stay , for checking a problem
+class CheckInInline(ReadOnlyInline):
+    model = CheckIn
+    fields = ('day' , 'created_at' , 'note' , 'view_photo')
+    readonly_fields = fields
+    ordering = ('-created_at' , '-id')
+
+    @admin.display(description='photo')
+    def view_photo(self , check_in):
+        return format_html('<a href="{}" target="_blank">open</a>' , reverse('admin:check-in-photo' , args=[check_in.pk]))
 
 
 # the owner and the sitter are empty if they deleted their accounts
@@ -29,8 +49,18 @@ class SittingRequestAdmin(admin.ModelAdmin):
         , 'owner_confirmed_return_at' , 'sitter_confirmed_return_at' , 'returned_at'
         , 'disputed_by' , 'disputed_at' , 'dispute_reason'
     )
-    inlines = (BookedPetInline ,)
+    inlines = (BookedPetInline , CheckInInline)
     actions = ('close_disputes' ,)
+
+    def get_urls(self):
+        photo = path('check-ins/<int:pk>/photo/' , self.admin_site.admin_view(self.check_in_photo) , name='check-in-photo')
+        return [photo , *super().get_urls()]
+
+    # the photos don't have a public link , and the one in the api doesn't know the admin's session
+    def check_in_photo(self , request , pk):
+        if not request.user.has_perm('stays.view_checkin'):
+            raise PermissionDenied
+        return check_in_photo_response(get_object_or_404(CheckIn , pk=pk))
 
     # requests are only sent from the api , because it checks the dates and the limits
     def has_add_permission(self , request):

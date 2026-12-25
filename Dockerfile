@@ -15,7 +15,8 @@ COPY . .
 RUN useradd --create-home app && mkdir /data && chown app:app /data
 USER app
 
-ENV MEDIA_ROOT=/data/media
+ENV MEDIA_ROOT=/data/media \
+    PRIVATE_MEDIA_ROOT=/data/private_media
 
 EXPOSE 8000
 

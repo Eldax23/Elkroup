@@ -1,5 +1,7 @@
 from django.db import transaction
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema , extend_schema_view
 from rest_framework import generics , status
 from rest_framework.exceptions import PermissionDenied , ValidationError
@@ -9,9 +11,11 @@ from rest_framework.views import APIView
 from apps.pets.models import Pet
 from apps.sitters.models import SitterProfile
 from apps.users.models import User
-from .models import SittingRequest , today
-from .pagination import SittingRequestPagination
-from .serializers import DisputeSerializer , SendSittingRequestSerializer , SittingRequestFilterSerializer , SittingRequestSerializer
+from .models import CheckIn , SittingRequest , today
+from .pagination import CheckInPagination , SittingRequestPagination
+from .serializers import (
+    CheckInSerializer , DisputeSerializer , SendSittingRequestSerializer , SittingRequestFilterSerializer , SittingRequestSerializer
+)
 
 Status = SittingRequest.Status
 Side = SittingRequest.Side
@@ -208,3 +212,62 @@ class DisputeView(SittingRequestActionView):
         serializer.is_valid(raise_exception=True)
 
         sitting_request.dispute(sitting_request.side_of(self.request.user) , serializer.validated_data['reason'])
+
+
+# the sitter sends them , and both sides can see them
+@extend_schema_view(
+    get=extend_schema(summary='List the check-ins of a stay , newest first , with the days that were missed'),
+    post=extend_schema(summary='Send a check-in while the pets are with you , at most 10 a day'
+                       , request={'multipart/form-data': CheckInSerializer}),
+)
+class CheckInListView(generics.ListCreateAPIView):
+    serializer_class = CheckInSerializer
+    pagination_class = CheckInPagination
+
+    def get_stay(self , stays):
+        return get_object_or_404(stays.of_user(self.request.user) , pk=self.kwargs['pk'])
+
+    def get_queryset(self):
+        return CheckIn.objects.filter(sitting_request=self.kwargs['pk'])
+
+    def list(self , request , *args , **kwargs):
+        stay = self.get_stay(SittingRequest.objects)
+        response = super().list(request , *args , **kwargs)
+        response.data['missed_days'] = stay.missed_check_ins()
+        return response
+
+    @transaction.atomic
+    def perform_create(self , serializer):
+        # locked , so it can't be sent while the return is being confirmed , or pass the limit
+        stay = self.get_stay(SittingRequest.objects.select_for_update(no_key=True))
+        if stay.sitter_id != self.request.user.pk:
+            raise PermissionDenied('only the sitter can send check-ins')
+        if not stay.can_check_in:
+            raise ValidationError({'detail': 'check-ins can only be sent while the pets are with you'})
+        day = today()
+        if stay.check_ins.filter(day=day).count() >= CheckIn.DAILY_LIMIT:
+            raise ValidationError({'detail': f"you can't send more than {CheckIn.DAILY_LIMIT} check-ins a day"})
+
+        serializer.save(sitting_request=stay , day=day)
+
+
+# also used by the admin pages , the caller has to check who is asking
+def check_in_photo_response(check_in):
+    # the photos are always saved with one of these extensions : jpeg , png or webp
+    file_type = check_in.photo.name.rsplit('.' , 1)[-1]
+    response = FileResponse(check_in.photo.open() , content_type=f'image/{file_type}')
+    # so a proxy doesn't keep a copy and show it to someone else
+    response['Cache-Control'] = 'private'
+    return response
+
+
+class CheckInPhotoView(APIView):
+    # the client can ask for an image , and rest framework would refuse because it only knows json
+    def perform_content_negotiation(self , request , force=False):
+        return super().perform_content_negotiation(request , force=True)
+
+    @extend_schema(summary='Get the photo of a check-in , only for the owner and the sitter'
+                   , responses={(200 , 'image/*'): OpenApiTypes.BINARY})
+    def get(self , request , pk , check_in_id):
+        stays = SittingRequest.objects.of_user(request.user)
+        return check_in_photo_response(get_object_or_404(CheckIn , pk=check_in_id , sitting_request=pk , sitting_request__in=stays))

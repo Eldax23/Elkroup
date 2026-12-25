@@ -6,11 +6,15 @@ from django.utils import timezone
 
 from apps.pets.models import Pet
 from apps.users.models import User
+from config.files import delete_unused_files
+from config.storage import PrivateStorage
+
+CAIRO = ZoneInfo('Africa/Cairo')
 
 
 # the server uses utc , but the days of a stay start and end at midnight in egypt
 def today():
-    return timezone.localdate(timezone=ZoneInfo('Africa/Cairo'))
+    return timezone.localdate(timezone=CAIRO)
 
 
 # if nobody confirms the handover by the end of the day after the start date , the stay was missed
@@ -252,6 +256,30 @@ class SittingRequest(models.Model):
         self.status = self.Status.ACCEPTED
         self.returned_at = timezone.now()
 
+    # the sitter can send check-ins from the first handover confirmation until someone confirms the return
+    # even during a dispute , because that's when they matter the most
+    @property
+    def can_check_in(self):
+        if self.owner_confirmed_return_at or self.sitter_confirmed_return_at or not self.handed_over_at:
+            return False
+        return self.current_status in (self.Status.ACCEPTED , self.Status.IN_PROGRESS , self.Status.DISPUTED)
+
+    # the full days that the pets spent with the sitter without a check-in
+    # the days of the handover and the return don't need one , and today isn't missed until it ends
+    def missed_check_ins(self):
+        handovers = [time for time in (self.owner_confirmed_handover_at , self.sitter_confirmed_handover_at) if time]
+        # it didn't start , or it's an old stay from before the confirmations
+        if not self.handed_over_at or not handovers:
+            return []
+
+        # nobody has to send them after a problem is reported , but he still can
+        ends = (self.owner_confirmed_return_at , self.sitter_confirmed_return_at , self.returned_at , self.disputed_at)
+        last = min([today()] + [timezone.localdate(time , CAIRO) for time in ends if time])
+        first = timezone.localdate(min(handovers) , CAIRO) + timedelta(days=1)
+        sent = set(self.check_ins.values_list('day' , flat=True))
+        days = [first + timedelta(days=i) for i in range((last - first).days)]
+        return [day for day in days if day not in sent]
+
     # the most pets that this sitter already accepted for a single night between these dates
     @classmethod
     def busiest_night(cls , sitter , start_date , end_date):
@@ -290,3 +318,25 @@ class BookedPet(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.species})"
+
+
+# a photo and a note that the sitter sends during the stay , so the owner knows that the pets are fine
+# they are the record of the stay , so they can't be edited or deleted
+class CheckIn(models.Model):
+    # max number of check-ins for each day of a stay
+    DAILY_LIMIT = 10
+
+    sitting_request = models.ForeignKey(SittingRequest , on_delete=models.CASCADE , related_name='check_ins')
+    # the day in egypt when it was sent
+    day = models.DateField(default=today)
+    # shows the home of the sitter , so it doesn't have a public link
+    photo = models.ImageField(upload_to='check_ins/' , storage=PrivateStorage())
+    note = models.TextField(blank=True , max_length=1000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"check-in {self.pk} of stay {self.sitting_request_id} ({self.day})"
+
+
+# only happens when the stay itself is deleted
+delete_unused_files(CheckIn , 'photo')

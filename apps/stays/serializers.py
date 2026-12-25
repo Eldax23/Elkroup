@@ -2,11 +2,13 @@ from datetime import timedelta
 
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.reverse import reverse
 
 from apps.pets.models import Pet
 from apps.sitters.models import SitterProfile
 from apps.users.serializers import UserSerializer
-from .models import BookedPet , SittingRequest , today
+from config.images import clean_photo
+from .models import BookedPet , CheckIn , SittingRequest , today
 
 
 class BookedPetSerializer(serializers.ModelSerializer):
@@ -111,6 +113,25 @@ class SendSittingRequestSerializer(serializers.Serializer):
 
 class DisputeSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=2000 , help_text='what happened , for the admin and the other side')
+
+
+# the photo is private , so its link opens a view that checks the user instead of the file itself
+class CheckInPhotoField(serializers.ImageField):
+    def to_representation(self , photo):
+        return reverse('check-in-photo' , args=[photo.instance.sitting_request_id , photo.instance.pk]
+                       , request=self.context.get('request'))
+
+
+class CheckInSerializer(serializers.ModelSerializer):
+    photo = CheckInPhotoField(help_text='the link needs the same `Authorization` header as the other endpoints')
+
+    class Meta:
+        model = CheckIn
+        fields = ('id' , 'day' , 'photo' , 'note' , 'created_at')
+        read_only_fields = ('day' ,)
+
+    def validate_photo(self , photo):
+        return clean_photo(photo)
 
 
 # the filters in the url of the requests list
