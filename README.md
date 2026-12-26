@@ -539,7 +539,7 @@ Each user can send at most 30 requests an hour, and do 60 actions an hour in all
 | `problem_reported` | The other side reported a problem, or deleted their account during the stay |
 | `problem_closed` | An admin closed the problem |
 
-The requests and the problems are also sent by email. One user can cause at most 10 emails an hour for another, the rest are only in the list.
+The requests and the problems are also sent by email. One user can cause at most 10 emails an hour for another, and the reported problems are counted alone. The rest are only in the list.
 
 ---
 

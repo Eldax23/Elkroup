@@ -55,7 +55,7 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 
 **Notifications are saved with the change.** They are in the same transaction, so there is never one without the other. The live event is sent after it, and if it's lost the notification is still in the list. If Redis is stuck, the request only waits 2 seconds for it. The text isn't saved, the website writes it from the `kind` so it can be translated.
 
-**Emails about the stays are sent in the background.** A thread sends them after the change is saved, so a slow mail server doesn't delay the response. There is no queue to run, but the ones that are still waiting are lost if the server is killed. That's fine because the notification is saved. They never include usernames or text from the other side, because it could look like a real link.
+**Emails about the stays are sent in the background.** A thread sends them after the change is saved, so a slow mail server doesn't delay the response. At most 100 can wait, and they are lost when the server stops, so a stuck mail server can't fill the memory or delay a restart. That's fine because the notification is saved. They never include usernames or text from the other side, because it could look like a real link.
 
 **Days follow the time in Egypt.** The server uses UTC, but a stay starts and ends at midnight in Cairo.
 
