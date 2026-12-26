@@ -3,6 +3,7 @@ from django.db import models
 from apps.stays.models import SittingRequest
 from apps.users.models import User
 from config.live import send_live
+from .emails import send_notification_email
 
 
 # the open pages of this user that are waiting for notifications
@@ -43,6 +44,7 @@ class Notification(models.Model):
         return f"{self.kind} for user {self.user_id}"
 
     # saves it with the change that caused it , and shows it in the open pages after both are saved
+    # the important ones are also sent by email
     @classmethod
     def send(cls , user , kind , sitting_request , actor=None):
         # he deleted his account
@@ -53,3 +55,4 @@ class Notification(models.Model):
         notification = cls.objects.create(user=user , kind=kind , sitting_request=sitting_request , actor=actor)
         data = dict(NotificationSerializer(notification).data)
         send_live(notifications_group(user.pk) , {'type': 'notification' , 'notification': data})
+        send_notification_email(notification)
