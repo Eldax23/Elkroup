@@ -1,14 +1,17 @@
 import asyncio
 import os
+import re
 import time
 from datetime import timedelta
-from threading import Thread
+from threading import Event , Thread
 from unittest import mock , skipUnless
 
 from channels.db import database_sync_to_async
 from channels.layers import channel_layers
 from channels.testing import WebsocketCommunicator
 from django.conf import settings
+from django.core import mail
+from django.core.cache import cache
 from django.db import connection , transaction
 from django.test import Client , TransactionTestCase , override_settings
 from django.utils import timezone
@@ -146,6 +149,102 @@ class LimitTests(NotificationTestCase):
         res = self.client.post(f'/api/sitting-requests/{stay.pk}/handover/confirm/')
         self.assertEqual((res.status_code , len(self.sent())) , (429 , 4))
         self.act(self.sara , stay , 'handover/confirm')
+
+
+# the emails are sent in the background , so run them immediately to check them
+class EmailTests(NotificationTestCase):
+    def setUp(self):
+        super().setUp()
+        # the limits are saved in the cache
+        cache.clear()
+        for patcher in (mock.patch('apps.notifications.emails.pool.submit' , side_effect=lambda function , *args: function(*args))
+                        , mock.patch('apps.users.throttles.now' , return_value=time.time())):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def notify(self , kind , user=None , actor=None , **kwargs):
+        with self.captureOnCommitCallbacks(execute=True):
+            Notification.send(user or self.alice , kind , self.create_stay(**kwargs) , actor)
+
+    def test_only_the_important_ones(self):
+        important = {'request_received' , 'request_accepted' , 'request_declined' , 'request_cancelled' , 'problem_reported' , 'problem_closed'}
+        for kind in Kind:
+            mail.outbox.clear()
+            self.notify(kind)
+            self.assertEqual([email.to for email in mail.outbox] , [['alice@example.com']] if kind in important else [] , kind)
+            if mail.outbox:
+                self.assertNotIn('{' , mail.outbox[0].body)
+
+    def test_sending_a_request(self):
+        # nothing that the other side chose is in the email
+        User.objects.filter(pk=self.alice.pk).update(username='evil.com')
+        self.client.force_authenticate(User.objects.get(pk=self.alice.pk))
+        data = {'sitter': 'sara' , 'pets': [self.cat.pk] , 'start_date': day(1) , 'end_date': day(3) , 'message': 'open bad.com'}
+        with self.captureOnCommitCallbacks(execute=True):
+            pk = self.client.post('/api/sitting-requests/' , data , format='json').data['id']
+        email , = mail.outbox
+        self.assertEqual((email.to , email.subject) , (['sara@example.com'] , 'You have a new sitting request'))
+        self.assertIn(f'from {day(1).day} {day(1):%B %Y} to {day(3).day} {day(3):%B %Y}' , email.body)
+        for text in ('evil.com' , 'bad.com' , 'Mishmish'):
+            self.assertNotIn(text , email.body + email.subject)
+        # the link works until there is a website
+        link = re.search(r'http://localhost:8000(\S+)' , email.body).group(1)
+        self.assertEqual(link , f'/requests/{pk}')
+        self.client.force_authenticate(None)
+        self.assertContains(self.client.get(link) , f'Sitting request {pk}')
+
+    def test_only_verified_and_active_users(self):
+        for fields in ({'email_verified': False} , {'is_active': False}):
+            bob = create_user(f'bob{len(User.objects.all())}' , **fields)
+            self.notify(Kind.REQUEST_ACCEPTED , bob)
+        self.assertEqual((mail.outbox , Notification.objects.count()) , ([] , 2))
+
+    def test_nothing_is_sent_when_the_action_isnt_saved(self):
+        with self.captureOnCommitCallbacks(execute=True) , self.assertRaises(ZeroDivisionError) , transaction.atomic():
+            Notification.send(self.alice , Kind.REQUEST_ACCEPTED , self.create_stay())
+            1 / 0
+        self.assertEqual(mail.outbox , [])
+
+    @mock.patch('apps.notifications.throttles.NotificationEmailThrottle.limit' , 2)
+    def test_one_user_cant_fill_the_inbox_of_another(self):
+        for _ in range(4):
+            self.notify(Kind.REQUEST_CANCELLED , self.sara , self.alice)
+        self.assertEqual((len(mail.outbox) , Notification.objects.count()) , (2 , 4))
+        # the others can still reach her , and the admins don't have a limit
+        self.notify(Kind.REQUEST_RECEIVED , self.sara , create_user('bob'))
+        for _ in range(3):
+            self.notify(Kind.PROBLEM_CLOSED , self.sara)
+        self.assertEqual(len(mail.outbox) , 6)
+
+    def test_a_broken_mail_server_doesnt_stop_the_action(self):
+        stay = self.create_stay(status='pending')
+        with (self.settings(EMAIL_BACKEND='config.testing.BrokenEmailBackend') , self.assertLogs('apps.notifications.emails' , 'ERROR')
+              , self.captureOnCommitCallbacks(execute=True)):
+            self.act(self.sara , stay , 'accept')
+        stay.refresh_from_db()
+        self.assertEqual(stay.status , 'accepted')
+
+
+class BackgroundEmailTests(TransactionTestCase):
+    def test_the_response_doesnt_wait_for_the_mail_server(self):
+        alice , sara = create_user('alice') , create_sitter('sara')
+        stay = create_request(alice , sara , [create_pet(alice)])
+        started , finish , sent = Event() , Event() , Event()
+
+        def slow(*args):
+            started.set()
+            if finish.wait(timeout=20):
+                sent.set()
+
+        client = APIClient()
+        client.force_authenticate(sara)
+        with mock.patch('apps.notifications.emails.send_mail' , side_effect=slow):
+            self.assertEqual(client.post(f'/api/sitting-requests/{stay.pk}/accept/').status_code , 200)
+            # the response is already here , and the email is still being sent
+            self.assertTrue(started.wait(timeout=10))
+            self.assertFalse(sent.is_set())
+            finish.set()
+            self.assertTrue(sent.wait(timeout=10))
 
 
 class ReadNotificationTests(NotificationTestCase):
