@@ -157,7 +157,7 @@ class EmailTests(NotificationTestCase):
         super().setUp()
         # the limits are saved in the cache
         cache.clear()
-        for patcher in (mock.patch('apps.notifications.emails.pool.submit' , side_effect=lambda function , *args: function(*args))
+        for patcher in (mock.patch('apps.notifications.emails.queue.add' , side_effect=lambda function , *args: function(*args))
                         , mock.patch('apps.users.throttles.now' , return_value=time.time())):
             patcher.start()
             self.addCleanup(patcher.stop)
