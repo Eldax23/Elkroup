@@ -17,6 +17,7 @@ from .pagination import CheckInPagination , SittingRequestPagination
 from .serializers import (
     CheckInSerializer , DisputeSerializer , SendSittingRequestSerializer , SittingRequestFilterSerializer , SittingRequestSerializer
 )
+from .throttles import SendRequestThrottle , StayActionThrottle
 
 Status = SittingRequest.Status
 Side = SittingRequest.Side
@@ -33,6 +34,10 @@ Kind = Notification.Kind
 class SittingRequestListView(generics.ListCreateAPIView):
     serializer_class = SittingRequestSerializer
     pagination_class = SittingRequestPagination
+
+    # only for sending
+    def get_throttles(self):
+        return [SendRequestThrottle()] if self.request.method == 'POST' else []
 
     def get_queryset(self):
         filters = SittingRequestFilterSerializer(data=self.request.query_params)
@@ -70,6 +75,7 @@ class SittingRequestDetailView(generics.RetrieveAPIView):
 
 # the base of the actions that change the status of a request
 class SittingRequestActionView(APIView):
+    throttle_classes = [StayActionThrottle]
     # what the other side is told
     kind = None
 
