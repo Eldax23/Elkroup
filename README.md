@@ -83,6 +83,7 @@ The design is in [`docs/`](docs):
 - Know when the other side answers a request, confirms the handover or the return, sends a check-in, cancels, or reports a problem
 - They arrive live in every open page, and stay in a list with the number of unread ones
 - Mark some or all of them as read
+- Requests and actions are limited every hour, so nobody can flood someone else
 
 ### Real-time Chat
 - DMs between two users
@@ -515,6 +516,8 @@ Two access levels are used across all endpoints:
 | `POST` | `/api/sitting-requests/:id/check-ins/` | `PRIVATE` | Send a check-in as the sitter — `photo` file (JPEG, PNG or WebP, up to 10 MB) and an optional `note`, at most 10 a day |
 | `GET` | `/api/sitting-requests/:id/check-ins/:check_in_id/photo/` | `PRIVATE` | Get the photo of a check-in |
 
+Each user can send at most 30 requests an hour, and do 60 actions an hour in all the stays together (accepting, declining, cancelling, confirming, rejecting and reporting). The refused ones are counted too.
+
 ---
 
 ### Notifications
@@ -588,4 +591,4 @@ It only sends new ones. After reconnecting, get the ones you missed from `/api/n
 { "type": "notification", "id": 57, "kind": "request_accepted", "actor": "sara", "sitting_request": 7, "read_at": null, "created_at": "..." }
 ```
 
-The connection is closed with the code `4001` when the user gets banned or his password changes. Login again to get a new token.
+Both connections are closed with the code `4001` when the token expires, the user gets banned or his password changes. Refresh the token and connect again, or login again if refreshing fails.
