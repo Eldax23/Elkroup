@@ -83,6 +83,7 @@ The design is in [`docs/`](docs):
 - Know when the other side answers a request, confirms the handover or the return, sends a check-in, cancels, or reports a problem
 - They arrive live in every open page, and stay in a list with the number of unread ones
 - Mark some or all of them as read
+- New requests, answers, cancellations and problems are also sent by email, if the user verified it
 - Requests and actions are limited every hour, so nobody can flood someone else
 
 ### Real-time Chat
@@ -375,7 +376,7 @@ POSTGRES_PASSWORD=your-database-password-here
 
 `FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
-Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The links in them open simple pages in the backend. When there is a frontend, set `FRONTEND_URL` to its url. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are, so the login limits see the real address of each user.
+Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The links in them open simple pages in the backend. When there is a frontend, set `FRONTEND_URL` to its url. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. The emails about the stays open `/requests/:id`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are, so the login limits see the real address of each user.
 
 To send real emails, set the `EMAIL_*` variables from `.env.example`.
 
@@ -537,6 +538,8 @@ Each user can send at most 30 requests an hour, and do 60 actions an hour in all
 | `return_confirmed` | The other side confirmed that the pets are back |
 | `problem_reported` | The other side reported a problem, or deleted their account during the stay |
 | `problem_closed` | An admin closed the problem |
+
+The requests and the problems are also sent by email. One user can cause at most 10 emails an hour for another, the rest are only in the list.
 
 ---
 

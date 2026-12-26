@@ -14,7 +14,7 @@ Each step is one or two pull requests, with its tests and docs.
 - [x] **1. Design docs:** the pages in this folder
 - [x] **2. Account safety:** password reset, limits on login attempts, applying bans to the chat, and keeping the history of stays when an account is deleted
 - [x] **3. The stay:** confirming the handover and the return, and daily check-ins — see [stays](stays.md)
-- [ ] **4. Notifications:** in the app and live (done), and by email for the important ones
+- [x] **4. Notifications:** in the app, live, and by email for the important ones
 - [ ] **5. Trust:** reviews from completed stays, vouches, reports and blocking
 
 ## Website
