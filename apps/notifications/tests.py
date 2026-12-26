@@ -1,16 +1,22 @@
+import asyncio
 import os
+import time
 from datetime import timedelta
+from threading import Thread
 from unittest import mock , skipUnless
 
 from channels.db import database_sync_to_async
 from channels.layers import channel_layers
 from channels.testing import WebsocketCommunicator
 from django.conf import settings
+from django.db import connection , transaction
 from django.test import Client , TransactionTestCase , override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient , APITestCase
+from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
+from apps.chat.models import Room
 from apps.stays.models import SittingRequest
 from apps.stays.tests import create_pet , create_request , create_sitter , create_user , day
 from apps.users.models import User
@@ -111,6 +117,37 @@ class StayNotificationTests(NotificationTestCase):
         self.assertEqual(self.sent() , [])
 
 
+class LimitTests(NotificationTestCase):
+    def setUp(self):
+        super().setUp()
+        # each hour is counted alone , so the tests shouldn't start in one and end in the next
+        patcher = mock.patch('apps.users.throttles.now' , return_value=time.time())
+        self.now = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @mock.patch('apps.stays.throttles.SendRequestThrottle.limit' , 2)
+    def test_sending_requests_is_limited(self):
+        def send(user):
+            self.client.force_authenticate(user)
+            return self.client.post('/api/sitting-requests/').status_code
+
+        self.assertEqual([send(self.alice) for _ in range(3)] , [400 , 400 , 429])
+        # reading them isn't , and neither are the others
+        self.assertEqual(self.client.get('/api/sitting-requests/').status_code , 200)
+        self.assertEqual(send(self.sara) , 400)
+        self.now.return_value += 60 * 60
+        self.assertEqual(send(self.alice) , 400)
+
+    @mock.patch('apps.stays.throttles.StayActionThrottle.limit' , 4)
+    def test_repeating_actions_is_limited(self):
+        stay = self.create_stay()
+        for action in ('confirm' , 'reject') * 2:
+            self.act(self.alice , stay , f'handover/{action}')
+        res = self.client.post(f'/api/sitting-requests/{stay.pk}/handover/confirm/')
+        self.assertEqual((res.status_code , len(self.sent())) , (429 , 4))
+        self.act(self.sara , stay , 'handover/confirm')
+
+
 class ReadNotificationTests(NotificationTestCase):
     def notify(self , user , times=1):
         stay = self.create_stay()
@@ -169,6 +206,53 @@ class DeletedAccountsTests(TransactionTestCase):
         self.assertEqual(SittingRequest.objects.get().status , 'disputed')
         self.assertFalse(Notification.objects.exists())
 
+    # deletes the user while the action of the other side is being saved
+    def delete_during(self , deleted , user , stay , action):
+        errors = []
+
+        def delete():
+            try:
+                User.objects.get(pk=deleted.pk).delete()
+            except Exception as error:
+                errors.append(error)
+            finally:
+                connection.close()
+
+        thread = Thread(target=delete)
+        client = APIClient()
+        client.force_authenticate(user)
+        with transaction.atomic():
+            self.assertEqual(client.post(f'/api/sitting-requests/{stay.pk}/{action}/').status_code , 200)
+            thread.start()
+            # only save the action after the deletion is waiting for it
+            self.wait_until_blocked()
+        thread.join(timeout=10)
+        self.assertEqual(errors , [])
+        self.assertFalse(User.objects.filter(pk=deleted.pk).exists())
+
+    def wait_until_blocked(self):
+        for _ in range(100):
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT count(*) FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))')
+                if cursor.fetchone()[0]:
+                    return
+            time.sleep(0.05)
+        self.fail('the deletion never waited')
+
+    def test_deleting_an_account_during_the_handover(self):
+        alice , sara = create_user('alice') , create_sitter('sara')
+        stay = create_request(alice , sara , [create_pet(alice)] , 0 , 3 , status='accepted')
+        self.delete_during(sara , alice , stay , 'handover/confirm')
+        stay.refresh_from_db()
+        self.assertEqual(stay.status , 'disputed')
+        self.assertEqual([n.kind for n in alice.notifications.all()] , ['problem_reported'])
+
+    def test_deleting_an_account_that_is_being_notified(self):
+        alice , sara = create_user('alice') , create_sitter('sara')
+        stay = create_request(alice , sara , [create_pet(alice)] , 0 , 3 , status='disputed' , handed_over_at=timezone.now())
+        self.delete_during(alice , sara , stay , 'return/confirm')
+        self.assertFalse(Notification.objects.exists())
+
 
 # using the in memory layer so the tests don't need redis
 @override_settings(CHANNEL_LAYERS={'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}})
@@ -179,8 +263,8 @@ class LiveNotificationTests(TransactionTestCase):
         self.alice , self.sara = create_user('alice') , create_sitter('sara')
         self.stay = create_request(self.alice , self.sara , [create_pet(self.alice)] , 0 , 3 , status='accepted')
 
-    async def open(self , user=None , path='notifications'):
-        token = AccessToken.for_user(user) if user else ''
+    async def open(self , user=None , path='notifications' , token=None):
+        token = token or (AccessToken.for_user(user) if user else '')
         socket = WebsocketCommunicator(application , f'/ws/{path}/?token={token}' , headers=[(b'origin' , b'http://localhost:5173')])
         return socket , (await socket.connect(timeout=5))[0]
 
@@ -247,6 +331,40 @@ class LiveNotificationTests(TransactionTestCase):
         await self.confirm_handover()
         self.assertEqual((await alice.receive_json_from(timeout=5))['kind'] , 'handover_confirmed')
         await alice.disconnect()
+
+    async def test_closed_when_the_token_expires(self):
+        room , _ = await database_sync_to_async(Room.get_or_create_dm)(self.alice , self.sara)
+        token = AccessToken.for_user(self.alice)
+        token.set_exp(lifetime=timedelta(seconds=3))
+        for path in ('notifications' , f'chat/{room.pk}'):
+            socket , connected = await self.open(path=path , token=token)
+            self.assertTrue(connected , path)
+            event = {}
+            while event.get('type') != 'websocket.close':
+                event = await socket.receive_output(timeout=6)
+            self.assertEqual(event['code'] , 4001 , path)
+            await socket.disconnect(code=4001)
+            token = AccessToken.for_user(self.alice)
+            token.set_exp(lifetime=timedelta(seconds=3))
+
+    # like when the computer was asleep , so the timer is late
+    async def test_expired_tokens_get_nothing(self):
+        with mock.patch('config.live.LiveConsumer.close_when_expired' , new=mock.AsyncMock()):
+            alice , _ = await self.open(self.alice)
+        with mock.patch('rest_framework_simplejwt.tokens.AccessToken.check_exp' , side_effect=TokenError):
+            await self.confirm_handover()
+            self.assertEqual(await alice.receive_output(timeout=5) , {'type': 'websocket.close' , 'code': 4001})
+
+    async def test_actions_dont_wait_when_redis_is_stuck(self):
+        async def stuck(*args):
+            await asyncio.sleep(30)
+
+        with mock.patch('config.live.get_channel_layer') as layer , mock.patch('config.live.SEND_TIMEOUT' , 0.1):
+            layer.return_value.group_send = stuck
+            start = time.monotonic()
+            self.assertEqual(await self.confirm_handover() , 200)
+        self.assertLess(time.monotonic() - start , 5)
+        self.assertEqual(await Notification.objects.acount() , 1)
 
     # the change is already saved , so it can't fail
     async def test_actions_work_when_redis_is_down(self):

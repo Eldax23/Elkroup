@@ -13,6 +13,9 @@ from .models import SittingRequest
 def stop_active_requests(instance , **kwargs):
     Status , Kind = SittingRequest.Status , Notification.Kind
     now = timezone.now()
+    # wait for the actions that are being saved , and stop new ones until the account is deleted
+    # otherwise a stay could change in the middle , or its new notification could point to a deleted user
+    list(SittingRequest.objects.of_user(instance).select_for_update(no_key=True).order_by('pk').values_list('pk'))
     active = SittingRequest.objects.active().exclude(status=Status.DISPUTED).filter(
         owner_confirmed_return_at=None , sitter_confirmed_return_at=None
     )
