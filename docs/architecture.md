@@ -21,7 +21,7 @@ flowchart LR
     api --> mail[Mail server]
 ```
 
-One Django project serves both the API and the chat, through Daphne. Redis passes live events between connections and counts the login limits. Nothing in it has to be saved, a restart only resets the limits.
+One Django project serves both the API and the chat, through Daphne. Redis passes live events between connections and counts the hourly limits. Nothing in it has to be saved, a restart only resets the limits.
 
 ## Apps
 
@@ -53,7 +53,7 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 
 **Deadlines are calculated, not scheduled.** A pending request shows as `expired` once its start date passes, without a job that updates it. New deadlines should work the same way. A background worker is only added when something has to happen without anyone opening the app, like an email about a missed check-in.
 
-**Notifications are saved with the change.** They are in the same transaction, so there is never one without the other. The live event is sent after it, and if it's lost the notification is still in the list. The text isn't saved, the website writes it from the `kind` so it can be translated.
+**Notifications are saved with the change.** They are in the same transaction, so there is never one without the other. The live event is sent after it, and if it's lost the notification is still in the list. If Redis is stuck, the request only waits 2 seconds for it. The text isn't saved, the website writes it from the `kind` so it can be translated.
 
 **Days follow the time in Egypt.** The server uses UTC, but a stay starts and ends at midnight in Cairo.
 

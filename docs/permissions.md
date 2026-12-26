@@ -34,6 +34,8 @@ A sitter profile only shows the governorate and the area. The app never asks for
 
 Only an admin can close a reported problem.
 
+Sending is limited to 30 requests an hour for each user, and the other actions to 60, because each one notifies the other side.
+
 ### Verified email
 It's needed to become a sitter and to send a request. Everything else works without it.
 
