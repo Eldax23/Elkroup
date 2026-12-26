@@ -210,11 +210,25 @@ class EmailTests(NotificationTestCase):
         for _ in range(4):
             self.notify(Kind.REQUEST_CANCELLED , self.sara , self.alice)
         self.assertEqual((len(mail.outbox) , Notification.objects.count()) , (2 , 4))
+        # a problem is counted alone , so it still arrives
+        self.notify(Kind.PROBLEM_REPORTED , self.sara , self.alice)
+        self.assertEqual(len(mail.outbox) , 3)
         # the others can still reach her , and the admins don't have a limit
         self.notify(Kind.REQUEST_RECEIVED , self.sara , create_user('bob'))
         for _ in range(3):
             self.notify(Kind.PROBLEM_CLOSED , self.sara)
-        self.assertEqual(len(mail.outbox) , 6)
+        self.assertEqual(len(mail.outbox) , 7)
+
+    @mock.patch('apps.notifications.throttles.NotificationEmailThrottle.limit' , 2)
+    def test_deleting_an_account_doesnt_fill_the_inbox(self):
+        for number in range(1 , 5):
+            create_request(self.alice , self.sara , [self.cat] , number * 3 , number * 3 + 1)
+        self.create_stay(handed_over_at=timezone.now())
+        with self.captureOnCommitCallbacks(execute=True):
+            self.alice.delete()
+        self.assertEqual(Notification.objects.count() , 5)
+        self.assertEqual(sorted(email.subject for email in mail.outbox)
+                         , ['A problem was reported in your stay'] + ['A sitting request was cancelled'] * 2)
 
     def test_a_broken_mail_server_doesnt_stop_the_action(self):
         stay = self.create_stay(status='pending')
