@@ -54,14 +54,14 @@ def send_notification_email(notification):
     text = text.format(start=format_date(stay.start_date , 'j F Y') , end=format_date(stay.end_date , 'j F Y'))
     body = f'Hi,\n\n{text}\n\nOpen the request:\n{settings.FRONTEND_URL}/requests/{stay.pk}'
     # everything is ready before the background starts , so it doesn't need the database
-    details = (user.pk , notification.actor_id , user.email , subject , body)
+    details = (user.pk , notification.actor_id , notification.kind , user.email , subject , body)
     transaction.on_commit(lambda: pool.submit(deliver , *details))
 
 
-def deliver(user_id , actor_id , email , subject , body):
+def deliver(user_id , actor_id , kind , email , subject , body):
     try:
-        # the admins and the deleted accounts can't flood anyone
-        if actor_id and not NotificationEmailThrottle().allow_email(user_id , actor_id):
+        if not NotificationEmailThrottle().allow_email(user_id , actor_id , kind):
+            logger.warning('skipped the %s email to user %s , there were too many' , kind , user_id)
             return
         send_mail(subject , body , None , [email])
     except Exception:
