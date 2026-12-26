@@ -1,18 +1,18 @@
 import logging
-from concurrent.futures import ThreadPoolExecutor
 
 from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 from django.utils.dateformat import format as format_date
 
+from config.background import BackgroundQueue
 from .throttles import NotificationEmailThrottle
 
 logger = logging.getLogger(__name__)
 
 # a slow mail server shouldn't keep the user waiting for the response
-# the emails that are still waiting are lost if the server is killed , but their notifications are saved
-pool = ThreadPoolExecutor(max_workers=2 , thread_name_prefix='notification-emails')
+# the emails that are still waiting are lost when the server stops , but their notifications are saved
+queue = BackgroundQueue('notification-emails' , workers=2 , limit=100)
 
 # only the important kinds , the others are only shown in the app
 # they don't have the usernames or anything that the other side wrote , because it could look like a real link
@@ -55,7 +55,7 @@ def send_notification_email(notification):
     body = f'Hi,\n\n{text}\n\nOpen the request:\n{settings.FRONTEND_URL}/requests/{stay.pk}'
     # everything is ready before the background starts , so it doesn't need the database
     details = (user.pk , notification.actor_id , notification.kind , user.email , subject , body)
-    transaction.on_commit(lambda: pool.submit(deliver , *details))
+    transaction.on_commit(lambda: queue.add(deliver , *details))
 
 
 def deliver(user_id , actor_id , kind , email , subject , body):
