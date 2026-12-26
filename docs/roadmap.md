@@ -15,10 +15,10 @@ Each step is one or two pull requests, with its tests and docs.
 - [x] **2. Account safety:** password reset, limits on login attempts, applying bans to the chat, and keeping the history of stays when an account is deleted
 - [x] **3. The stay:** confirming the handover and the return, and daily check-ins — see [stays](stays.md)
 - [x] **4. Notifications:** in the app, live, and by email for the important ones
-- [ ] **5. Trust:** reviews from completed stays, vouches, reports and blocking
 
 ## Website
-- [ ] **6. The core:** login, pets, finding a sitter, requests, the stay and its check-ins, chat and notifications
+- [ ] **5. The core:** login, pets, finding a sitter, requests, the stay and its check-ins, chat and notifications
+- [ ] **6. Trust:** reviews from completed stays, vouches, reports and blocking, in the backend and the website
 - [ ] **7. First deployment:** the website and the API on a real address
 - [ ] **8. The social part:** feed, posts, profiles, reviews and reports, and suggesting a meet-up before a stay
 
