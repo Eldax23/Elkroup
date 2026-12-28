@@ -1,15 +1,16 @@
 import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router';
 import styles from './Layout.module.css';
 
 export function Layout() {
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
 
-  // a new page starts from the top
+  // a new page starts from the top , but going back returns to where the user was
   useEffect(() => {
     // not returned , because some browsers return a promise and react would treat it as the cleanup
-    window.scrollTo(0, 0);
-  }, [pathname]);
+    if (navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, navigationType]);
 
   return (
     <>
