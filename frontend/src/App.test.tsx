@@ -1,12 +1,18 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { expect, test, vi } from 'vitest';
 import { App } from './App';
 
 function Url() {
   const { pathname, search } = useLocation();
-  return <output data-testid="url">{pathname + search}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="url">{pathname + search}</output>
+      <button onClick={() => navigate(-1)}>Back</button>
+    </>
+  );
 }
 
 function open(url: string) {
@@ -52,5 +58,16 @@ test('changing the page works when the browser returns a promise from scrollTo',
   await user.click(screen.getByRole('link', { name: 'Log in' }));
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('There’s nothing here');
   expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+  scrollTo.mockRestore();
+});
+
+test('going back keeps the scroll position of the browser', async () => {
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockReturnValue(undefined);
+  const user = open('/');
+  await user.click(screen.getByRole('link', { name: 'Become a sitter' }));
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  expect(url()).toBe('/');
+  expect(scrollTo).toHaveBeenCalledTimes(1);
   scrollTo.mockRestore();
 });
