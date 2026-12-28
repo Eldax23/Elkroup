@@ -6,7 +6,10 @@ export function Layout() {
   const { pathname } = useLocation();
 
   // a new page starts from the top
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  useEffect(() => {
+    // not returned , because some browsers return a promise and react would treat it as the cleanup
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <>
