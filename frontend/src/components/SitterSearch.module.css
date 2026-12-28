@@ -1,0 +1,6 @@
+.form { display: grid; grid-template-columns: 1fr 1fr 1fr auto; align-items: end; gap: 18px; padding: 26px; border-radius: var(--radius); background: #fff; color: var(--ink); }
+.form :focus-visible { outline-color: var(--ink); }
+
+@media (max-width: 820px) {
+  .form { grid-template-columns: minmax(0, 1fr); padding: 20px; }
+}

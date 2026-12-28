@@ -1,0 +1,91 @@
+/* the colors , fonts and small pieces that every page shares */
+:root {
+  --ink: #2d1a3e;
+  --soft: #65566f;
+  --sun: #ffc93c;
+  --sky: #8fd3f4;
+  --pink: #ffa3b1;
+  --mint: #7fd6b0;
+  --red: #d63b1f;
+  --field-border: #92809f;
+  --heading: 'Baloo Bhaijaan 2', 'Rubik Variable', sans-serif;
+  --radius: 28px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--ink);
+  font: 400 17px/1.55 'Rubik Variable', system-ui, sans-serif;
+  overflow-x: clip;
+}
+
+/* the footer stays at the bottom of short pages */
+#root { display: flex; flex-direction: column; min-height: 100vh; }
+main { flex: 1; }
+
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+img, svg { display: block; max-width: 100%; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+
+h1, h2, h3 {
+  font-family: var(--heading);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+h1 { font-size: clamp(44px, 5vw, 60px); line-height: 1; }
+h2 { font-size: clamp(32px, 3.4vw, 40px); line-height: 1.08; }
+h3 { font-size: 24px; line-height: 1.2; }
+
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+main:focus { outline: none; }
+
+label { display: block; margin-bottom: 6px; font-size: 15px; font-weight: 500; }
+
+input, select, textarea {
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border: 2px solid var(--field-border);
+  border-radius: 16px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+select { padding-block: 0; }
+
+.container { max-width: 1240px; margin-inline: auto; padding-inline: 32px; }
+.sun { background: var(--sun); }
+.sky { background: var(--sky); }
+.pink { background: var(--pink); }
+.mint { background: var(--mint); }
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 12px 28px;
+  border: 0;
+  border-radius: 27px;
+  background: var(--red);
+  color: #fff;
+  font: 600 18px/1.2 'Rubik Variable', system-ui, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+.button:hover { background: #b92f16; }
+.button.dark { background: var(--ink); }
+.button.dark:hover { background: #47305c; }
+
+/* on top of a dark background */
+.on-dark :focus-visible { outline-color: var(--sun); }
+
+@media (max-width: 820px) {
+  .container { padding-inline: 18px; }
+}
