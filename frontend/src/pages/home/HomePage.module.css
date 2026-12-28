@@ -52,10 +52,16 @@
 
 .room { position: relative; overflow: hidden; }
 .room .text { width: 50%; padding-block: 80px; }
-.room img { position: absolute; right: 0; bottom: -34px; width: auto; height: 104%; scale: -1 1; }
+/* never wider than the space next to the text , left is the right side because the photo is flipped */
+.room img { position: absolute; right: 0; bottom: -34px; width: auto; max-width: 46%; height: 104%; object-fit: contain; object-position: left bottom; scale: -1 1; }
+
+/* they would touch the text and the pets */
+@media (max-width: 1200px) {
+  .yarn, .bone, .fish { display: none; }
+}
 
 @media (max-width: 820px) {
-  .yarn, .bone, .fish, .tabby, .bulldog { display: none; }
+  .tabby, .bulldog { display: none; }
   .crowd { margin-top: 0; }
   .labrador { left: -14%; height: 64%; }
   .longhair { right: -15%; height: 62%; }
@@ -69,7 +75,7 @@
   .prints img { height: 170px; }
 
   .room .text { width: auto; padding-block: 52px 0; }
-  .room img { position: static; width: 86%; height: auto; margin: 20px 0 -26px auto; }
+  .room img { position: static; width: 86%; max-width: none; height: auto; margin: 20px 0 -26px auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
