@@ -1,0 +1,34 @@
+import { useEffect } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import styles from './Layout.module.css';
+
+export function Layout() {
+  const { pathname } = useLocation();
+
+  // a new page starts from the top
+  useEffect(() => window.scrollTo(0, 0), [pathname]);
+
+  return (
+    <>
+      <a className={styles.skip} href="#content">Skip to the content</a>
+      <header className="sun">
+        <div className={`container ${styles.bar}`}>
+          <Link className={styles.logo} to="/">Elkroup</Link>
+          <nav className={styles.nav} aria-label="Main">
+            <NavLink to="/sitters">Find a sitter</NavLink>
+          </nav>
+          <Link className={`button dark ${styles.login}`} to="/login">Log in</Link>
+        </div>
+      </header>
+      <main id="content" tabIndex={-1}>
+        <Outlet />
+      </main>
+      <footer className={styles.footer}>
+        <div className={`container ${styles.footerRow}`}>
+          <span className={styles.logo}>Elkroup</span>
+          <span>Pet sitting in Egypt. Your address is never shown on the site.</span>
+        </div>
+      </footer>
+    </>
+  );
+}
