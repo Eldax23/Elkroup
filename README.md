@@ -2,7 +2,7 @@
 
 A backend API for pet owners in Egypt, built with Django. The goal is a trusted way to hand over your pet, for a weekend with a paid sitter or for life through free adoption.
 
-Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, daily check-ins, live notifications, and real-time chat work today, along with a social feed for pets. Reviews and the website are next.
+Pet profiles, private care sheets, sitter profiles, sitting requests with a confirmed handover and return, daily check-ins, live notifications, and real-time chat work today, along with a social feed for pets. The website is being built, and reviews are next.
 
 The design is in [`docs/`](docs):
 
@@ -23,6 +23,7 @@ The design is in [`docs/`](docs):
 | API docs | Swagger via `drf-spectacular` |
 | Database | PostgreSQL |
 | Cache / pub-sub | Redis |
+| Website | React, TypeScript, Vite |
 | Chat UI (dev only) | Django template for testing live chat |
 
 ---
@@ -113,6 +114,7 @@ The design is in [`docs/`](docs):
 │   ├── sitters/     # sitter profiles and their list
 │   ├── stays/       # sitting requests, check-ins
 │   └── notifications/  # what happened in your stays, live and in a list
+├── frontend/        # the website (React + Vite)
 ├── docs/            # design and roadmap
 ├── manage.py
 └── requirements.txt
@@ -361,6 +363,18 @@ redis-server
 DJANGO_SETTINGS_MODULE=config.settings daphne -p 8000 config.asgi:application
 ```
 
+### Run the Website
+
+It needs Node.js 22.22+.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+It opens on `http://localhost:5173`, which the backend already allows. Only the home page is ready, and it doesn't call the API yet, so it works without the backend.
+
 ### Environment Variables
 
 Create a `.env` file in the project root:
@@ -387,6 +401,14 @@ python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters app
 
 # or inside Docker
 docker compose exec backend python manage.py test apps.users apps.posts apps.chat apps.pets apps.sitters apps.stays apps.notifications
+```
+
+The website has its own tests:
+
+```bash
+cd frontend
+npm test
+npm run lint
 ```
 
 ---

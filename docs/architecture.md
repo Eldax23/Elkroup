@@ -6,7 +6,7 @@ How Elkroup is built today, and what gets added on the way to a finished website
 
 ```mermaid
 flowchart LR
-    site["Website (planned)<br/>React + Vite"]
+    site["Website (in progress)<br/>React + Vite"]
     subgraph backend [Backend]
         api["REST API<br/>Django REST Framework"]
         ws["WebSocket<br/>Django Channels"]
@@ -69,10 +69,13 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 
 ## Website
 
-It will live in `frontend/` in this repo, so a feature and its page can be reviewed together.
+It lives in `frontend/` in this repo, so a feature and its page can be reviewed together. Only the home page is ready.
 
 - It uses the same public API as any other client, described in `/api/docs/`.
 - English first. Layouts use start and end instead of left and right, so Arabic can be added without rebuilding the pages.
+- Each kind of thing has one place: `pages/` for the pages, `components/` for what they share, `lib/` for the values and helpers, and `styles.css` for the colors and fonts.
+- Every pet has its own color, which stays the same in all the pages about it.
+- The home page has no sitters in it, because their list needs an account.
 - It should work well on a phone, because that's where most check-ins will be sent from.
 - Until payments are added, it shows the price and says that the owner and the sitter settle it themselves.
 
