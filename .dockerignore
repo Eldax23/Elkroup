@@ -9,6 +9,8 @@ venv/
 db.sqlite3
 media/
 private_media/
+# the website isn't part of the backend image
+frontend/
 node_modules/
 dist/
 Dockerfile
