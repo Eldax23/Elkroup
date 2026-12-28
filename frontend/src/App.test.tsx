@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { App } from './App';
 
 function Url() {
@@ -43,4 +43,14 @@ test('an unknown page has a way back home', async () => {
   await user.click(screen.getByRole('link', { name: 'Go to the home page' }));
   expect(url()).toBe('/');
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Who’s watching the cat?');
+});
+
+test('changing the page works when the browser returns a promise from scrollTo', async () => {
+  // the new versions of chrome do , and react crashes if an effect returns it
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockReturnValue(Promise.resolve() as never);
+  const user = open('/');
+  await user.click(screen.getByRole('link', { name: 'Log in' }));
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('There’s nothing here');
+  expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+  scrollTo.mockRestore();
 });
