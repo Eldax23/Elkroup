@@ -184,3 +184,17 @@ test('asking for a new password doesn’t tell if the account exists', async () 
   await press(user, 'Send me a link');
   expect((await screen.findByText(/has an account/)).textContent).toBe('If who@example.com has an account, we sent it a link to choose a new password.');
 });
+
+test('the eye shows the password and hides it again', async () => {
+  const user = open('/signup');
+  const password = screen.getByLabelText('Password');
+  await user.type(password, 'secret-pass');
+  expect(password.getAttribute('type')).toBe('password');
+  await press(user, 'Show password');
+  expect(password.getAttribute('type')).toBe('text');
+  expect((password as HTMLInputElement).value).toBe('secret-pass');
+  await press(user, 'Show password');
+  expect(password.getAttribute('type')).toBe('password');
+  // it only shows the password , it doesn't send the form
+  expect(calls).toHaveLength(0);
+});
