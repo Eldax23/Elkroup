@@ -1,4 +1,6 @@
-import { clearTokens, getTokens, saveTokens } from './tokens';
+import { clearTokens, getTokens, saveTokens, type Tokens } from './tokens';
+
+const FALLBACK = 'Something went wrong on our side. Try again in a moment.';
 
 // what the backend says about each field , ex: { email: ['Enter a valid email address.'] }
 export type FieldErrors = Record<string, string[]>;
@@ -16,18 +18,19 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; anonymous?: boolean };
+type Options = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; anonymous?: boolean; session?: Tokens };
 
 // calls the api with the token of the user , and gets a new one if it expired
-export async function api<T>(path: string, { anonymous = false, ...options }: Options = {}): Promise<T> {
-  const access = anonymous ? undefined : getTokens()?.access;
-  let response = await send(path, options, access);
-  if (response.status === 401 && access) {
-    const renewed = await renewAccess(access);
+export async function api<T>(path: string, { anonymous = false, session, ...options }: Options = {}): Promise<T> {
+  // the same session until the end , even if the user changes the account while waiting
+  const tokens = anonymous ? null : (session ?? getTokens());
+  let response = await send(path, options, tokens?.access);
+  if (response.status === 401 && tokens) {
+    const renewed = await renewAccess(tokens);
     if (renewed) response = await send(path, options, renewed);
   }
   if (!response.ok) throw await readError(response);
-  return response.status === 204 ? (undefined as T) : response.json();
+  return response.status === 204 ? (undefined as T) : readBody<T>(response);
 }
 
 async function send(path: string, { method = 'GET', body }: Options, access?: string) {
@@ -41,31 +44,46 @@ async function send(path: string, { method = 'GET', body }: Options, access?: st
   }
 }
 
-// many calls can fail at the same time , so they all wait for the same new token
-let renewing: Promise<string | null> | null = null;
-
-function renewAccess(expired: string) {
-  renewing ??= renew(expired).finally(() => { renewing = null; });
-  return renewing;
+// the connection can stop in the middle , or something else can answer instead of the backend
+async function readBody<T>(response: Response): Promise<T> {
+  try {
+    return await response.json();
+  } catch {
+    throw new ApiError(response.status, FALLBACK);
+  }
 }
 
-async function renew(expired: string) {
-  const tokens = getTokens();
-  if (!tokens) return null;
-  // another call or another tab already got a new one
-  if (tokens.access !== expired) return tokens.access;
+// many calls can fail at the same time , so the ones of the same session wait for the same new token
+const renewing = new Map<string, Promise<string | null>>();
 
-  const response = await send('/auth/refresh/', { method: 'POST', body: { refresh: tokens.refresh } });
-  // the user logged out or changed the account while waiting
-  if (getTokens()?.refresh !== tokens.refresh) return null;
+function renewAccess(session: Tokens) {
+  let renewal = renewing.get(session.refresh);
+  if (!renewal) {
+    renewal = renew(session).finally(() => renewing.delete(session.refresh));
+    renewing.set(session.refresh, renewal);
+  }
+  return renewal;
+}
+
+async function renew(session: Tokens) {
+  // the saved tokens are only used and changed if they still belong to this session
+  const saved = () => {
+    const tokens = getTokens();
+    return tokens?.refresh === session.refresh ? tokens : null;
+  };
+  // another call or another tab already got a new one
+  const newer = saved()?.access;
+  if (newer && newer !== session.access) return newer;
+
+  const response = await send('/auth/refresh/', { method: 'POST', body: { refresh: session.refresh } });
   if (response.status === 401) {
-    clearTokens();
+    if (saved()) clearTokens();
     return null;
   }
   // the server has a problem , that's not a reason to log the user out
   if (!response.ok) throw await readError(response);
-  const { access } = (await response.json()) as { access: string };
-  saveTokens({ ...tokens, access });
+  const { access } = await readBody<{ access: string }>(response);
+  if (saved()) saveTokens({ ...session, access });
   return access;
 }
 
@@ -74,11 +92,10 @@ async function readError(response: Response) {
   const retryAfter = seconds > 0 ? seconds : null;
   if (response.status === 429) return new ApiError(429, tooMany(retryAfter), {}, retryAfter);
 
-  const fallback = 'Something went wrong on our side. Try again in a moment.';
-  if (response.status >= 500) return new ApiError(response.status, fallback);
+  if (response.status >= 500) return new ApiError(response.status, FALLBACK);
 
   const body: unknown = await response.json().catch(() => null);
-  if (typeof body !== 'object' || body === null) return new ApiError(response.status, fallback);
+  if (typeof body !== 'object' || body === null) return new ApiError(response.status, FALLBACK);
 
   const { detail, non_field_errors: general, ...rest } = body as Record<string, unknown>;
   const fields: FieldErrors = {};
@@ -86,7 +103,7 @@ async function readError(response: Response) {
     if (Array.isArray(errors)) fields[name] = errors.map((error) => sentence(String(error)));
   }
   const message = typeof detail === 'string' ? detail : Array.isArray(general) ? String(general[0]) : '';
-  return new ApiError(response.status, message ? sentence(message) : Object.keys(fields).length ? '' : fallback, fields);
+  return new ApiError(response.status, message ? sentence(message) : Object.keys(fields).length ? '' : FALLBACK, fields);
 }
 
 function tooMany(seconds: number | null) {

@@ -78,9 +78,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async logout() {
       const tokens = getTokens();
-      // blocks the token in the backend , but the user is logged out here even if that fails
-      if (tokens) await api('/auth/logout/', { method: 'POST', body: { refresh: tokens.refresh } }).catch(() => {});
+      // logged out here first , so a slow connection doesn't keep the user waiting
       clearTokens();
+      // then the token is blocked in the backend too
+      if (tokens) await api('/auth/logout/', { method: 'POST', body: { refresh: tokens.refresh }, session: tokens }).catch(() => {});
     },
     reload,
   };
