@@ -170,6 +170,8 @@ test('a weak new password can be fixed without a new link', async () => {
   await press(user, 'Save password');
   expect(await screen.findByText('This password is too common.')).toBeTruthy();
   answers[path] = [200, {}];
+  answers['/api/users/myprofile/'] = [401, {}];
+  answers['/api/auth/refresh/'] = [401, {}];
   await press(user, 'Save password');
   expect(await screen.findByRole('heading', { name: 'All set' })).toBeTruthy();
   expect(sentTo(path)[1]?.body).toEqual({ uid: 'MQ', token: 'abc', password: 'password' });
@@ -197,4 +199,74 @@ test('the eye shows the password and hides it again', async () => {
   expect(password.getAttribute('type')).toBe('password');
   // it only shows the password , it doesn't send the form
   expect(calls).toHaveLength(0);
+});
+
+test('the password is hidden again when the form is sent', async () => {
+  answers['/api/auth/login/'] = [401, {}];
+  const user = open('/login');
+  await press(user, 'Show password');
+  await logIn(user);
+  await screen.findByText(/don’t match/);
+  expect(screen.getByLabelText('Password').getAttribute('type')).toBe('password');
+});
+
+test('logging out doesn’t wait for the backend', async () => {
+  saveTokens(tokens);
+  const user = open('/');
+  await screen.findByText('ali');
+  vi.stubGlobal('fetch', () => new Promise(() => {}));
+  await press(user, 'Log out');
+  expect(await screen.findByRole('link', { name: 'Log in' })).toBeTruthy();
+  expect(getTokens()).toBeNull();
+});
+
+test('logging out with an expired token still blocks it', async () => {
+  saveTokens(tokens);
+  const user = open('/');
+  await screen.findByText('ali');
+  answers['/api/auth/logout/'] = ({ token }) => (token === 'Bearer a2' ? [200, {}] : [401, {}]);
+  answers['/api/auth/refresh/'] = [200, { access: 'a2' }];
+  await press(user, 'Log out');
+  await vi.waitFor(() => expect(sentTo('/api/auth/logout/').at(-1)?.token).toBe('Bearer a2'));
+  expect(getTokens()).toBeNull();
+});
+
+test('a call is never repeated with the token of another account', async () => {
+  saveTokens(tokens);
+  answers['/api/pets/'] = ({ token }) => {
+    if (token !== 'Bearer a1') return [200, token];
+    // the user changes the account from another tab while waiting
+    saveTokens({ access: 'b1', refresh: 'r2' });
+    return [401, {}];
+  };
+  answers['/api/auth/refresh/'] = ({ body }) => [200, { access: `new-${body.refresh}` }];
+  expect(await api('/pets/')).toBe('Bearer new-r1');
+  expect(getTokens()).toEqual({ access: 'b1', refresh: 'r2' });
+});
+
+test('an answer that isn’t from the backend can be tried again', async () => {
+  saveTokens(tokens);
+  vi.stubGlobal('fetch', async () => new Response('<html>pay for the wifi</html>'));
+  open('/check-email');
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+});
+
+test('the login works when the browser doesn’t save anything', async () => {
+  const setItem = vi.fn(() => { throw new Error('blocked'); });
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: () => {} });
+  answers['/api/auth/login/'] = [200, tokens];
+  const user = open('/login');
+  await logIn(user);
+  expect(await screen.findByText('ali')).toBeTruthy();
+  expect(setItem).toHaveBeenCalled();
+});
+
+test('a new password for one account keeps the other one logged in', async () => {
+  saveTokens(tokens);
+  answers['/api/auth/password-reset/confirm/'] = [200, {}];
+  const user = open('/reset-password?uid=Mg&token=abc');
+  await user.type(screen.getByLabelText('New password'), 'secret-pass');
+  await press(user, 'Save password');
+  expect(await screen.findByRole('heading', { name: 'All set' })).toBeTruthy();
+  expect(getTokens()).toEqual(tokens);
 });
