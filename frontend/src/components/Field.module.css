@@ -1,0 +1,4 @@
+.hint, .error { margin-top: 6px; font-size: 15px; }
+.hint { color: var(--soft); }
+.error { color: #a82a12; font-weight: 500; }
+.formError { padding: 12px 16px; border-radius: 16px; background: #ffe3dc; color: #7d1f0c; font-weight: 500; }
