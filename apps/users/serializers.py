@@ -1,3 +1,4 @@
+from django.contrib.auth.hashers import check_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.http import urlsafe_base64_decode
@@ -81,6 +82,10 @@ class PasswordResetConfirmSerializer(EmailLinkSerializer):
             validate_password(data['password'] , data['user'])
         except DjangoValidationError as error:
             raise serializers.ValidationError({'password': error.messages})
+        # maybe he is changing it because someone else knows it
+        # user.check_password can save the password again , which would stop the link from working
+        if check_password(data['password'] , data['user'].password):
+            raise serializers.ValidationError({'password': ['this is already your password , choose a different one']})
         return data
 
 
