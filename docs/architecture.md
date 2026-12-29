@@ -94,5 +94,6 @@ Things that work on one machine today and have to change for the first deploymen
 | `NUM_PROXIES` is 0, so the login limits use the address that connects to the server | The real number of proxies |
 | The website's nginx only uses HTTP | HTTPS, in it or in front of it |
 | Any script on the page could read the tokens | A content security policy that only allows our own scripts |
+| The port of the backend is open next to the website, and there anyone on this machine can send a fake address | Only the website's port is open |
 | The admin login page has no limit | The same limits as the API, or only open to the admins |
 | Django doesn't serve the admin's static files without `DEBUG` | Static files are collected and served |
