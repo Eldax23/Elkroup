@@ -1,16 +1,9 @@
-import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router';
+import { Link, NavLink, Outlet } from 'react-router';
+import { useAuth } from '../lib/auth';
 import styles from './Layout.module.css';
 
 export function Layout() {
-  const { pathname } = useLocation();
-  const navigationType = useNavigationType();
-
-  // a new page starts from the top , but going back returns to where the user was
-  useEffect(() => {
-    // not returned , because some browsers return a promise and react would treat it as the cleanup
-    if (navigationType !== 'POP') window.scrollTo(0, 0);
-  }, [pathname, navigationType]);
+  const { status, user, logout } = useAuth();
 
   return (
     <>
@@ -21,9 +14,19 @@ export function Layout() {
           <nav className={styles.nav} aria-label="Main">
             <NavLink to="/sitters">Find a sitter</NavLink>
           </nav>
-          <Link className={`button dark ${styles.login}`} to="/login">Log in</Link>
+          {user && <span className={styles.user}>{user.username}</span>}
+          {/* nothing while loading , so it doesn't jump from one to the other */}
+          {status === 'out' && <Link className={`button dark ${styles.login}`} to="/login">Log in</Link>}
+          {(status === 'in' || status === 'error') && (
+            <button className={`button dark ${styles.login}`} type="button" onClick={logout}>Log out</button>
+          )}
         </div>
       </header>
+      {user && !user.email_verified && (
+        <p className={`pink ${styles.notice}`}>
+          Your email isn’t confirmed yet. <Link to="/check-email">Confirm it</Link>
+        </p>
+      )}
       <main id="content" tabIndex={-1}>
         <Outlet />
       </main>

@@ -58,6 +58,7 @@ input, select, textarea {
   font: inherit;
 }
 select { padding-block: 0; }
+[aria-invalid] { border-color: var(--red); }
 
 .container { max-width: 1240px; margin-inline: auto; padding-inline: 32px; }
 .sun { background: var(--sun); }
@@ -80,6 +81,7 @@ select { padding-block: 0; }
   cursor: pointer;
 }
 .button:hover { background: #b92f16; }
+.button:disabled { opacity: 0.6; cursor: progress; }
 .button.dark { background: var(--ink); }
 .button.dark:hover { background: #47305c; }
 
