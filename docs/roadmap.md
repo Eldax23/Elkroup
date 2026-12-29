@@ -17,7 +17,7 @@ Each step is one or two pull requests, with its tests and docs.
 - [x] **4. Notifications:** in the app, live, and by email for the important ones
 
 ## Website
-- [ ] **5. The core:** login, pets, finding a sitter, requests, the stay and its check-ins, chat and notifications
+- [ ] **5. The core:** login, pets, finding a sitter, requests, the stay and its check-ins, chat and notifications — in progress, see its [smaller steps](website.md)
 - [ ] **6. Trust:** reviews from completed stays, vouches, reports and blocking, in the backend and the website
 - [ ] **7. First deployment:** the website and the API on a real address
 - [ ] **8. The social part:** feed, posts, profiles, reviews and reports, and suggesting a meet-up before a stay
