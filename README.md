@@ -10,6 +10,7 @@ The design is in [`docs/`](docs):
 - [Stays](docs/stays.md) — a sitting request from sending it to getting the pet back
 - [Permissions](docs/permissions.md) — who can see and change what
 - [Roadmap](docs/roadmap.md) — what is done and what is next
+- [Website roadmap](docs/website.md) — the same for the website, step by step
 
 ---
 
@@ -373,7 +374,9 @@ npm install
 npm run dev
 ```
 
-It opens on `http://localhost:5173`, which the backend already allows. Only the home page is ready, and it doesn't call the API yet, so it works without the backend.
+It opens on `http://localhost:5180` and passes the API calls to the backend on `http://localhost:8000`, so start the backend first. If yours is somewhere else, use `BACKEND_URL=http://localhost:8001 npm run dev`.
+
+The home page and the accounts are ready, the rest is in the [website roadmap](docs/website.md).
 
 ### Environment Variables
 
@@ -388,9 +391,9 @@ POSTGRES_USER=elkroup
 POSTGRES_PASSWORD=your-database-password-here
 ```
 
-`FRONTEND_ORIGINS` is a comma separated list of the frontend urls that are allowed to call the API. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
+`FRONTEND_ORIGINS` is a comma separated list of the other websites that are allowed to call the API from a browser. Our own website doesn't need it. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
-Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The links in them open simple pages in the backend. When there is a frontend, set `FRONTEND_URL` to its url. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. The emails about the stays open `/requests/:id`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are, so the login limits see the real address of each user.
+Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The links in them open simple pages in the backend. To open them in the website, set `FRONTEND_URL=http://localhost:5180`. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. The emails about the stays open `/requests/:id`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are, so the login limits see the real address of each user.
 
 To send real emails, set the `EMAIL_*` variables from `.env.example`.
 
