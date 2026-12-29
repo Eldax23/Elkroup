@@ -13,12 +13,13 @@ export function SignupPage() {
     register({ username, email, password })
   ));
 
+  // the login asks for the email , so that's what the password managers should save
   return (
     <AccountPage title="Nice to meet you" color="pink" pets={[longhair, tabby]}>
       <form onSubmit={onSubmit}>
         <FormError error={error} />
-        <Field label="Username" name="username" autoComplete="username" maxLength={150} required error={error} />
-        <Field label="Email" name="email" type="email" autoComplete="email" maxLength={254} hint="We’ll send you a link to confirm it." required error={error} />
+        <Field label="Username" name="username" autoComplete="nickname" maxLength={150} required error={error} />
+        <Field label="Email" name="email" type="email" autoComplete="username" maxLength={254} hint="We’ll send you a link to confirm it." required error={error} />
         <Field label="Password" name="password" type="password" autoComplete="new-password" hint="At least 8 characters, and not only numbers." required error={error} />
         <button className="button" type="submit" disabled={sending}>Create account</button>
       </form>
