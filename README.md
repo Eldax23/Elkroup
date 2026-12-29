@@ -36,7 +36,7 @@ The design is in [`docs/`](docs):
 - Verify your email with a link, and ask for a new one if it expired
 - JWT access/refresh tokens
 - Token blacklisting on logout
-- Choose a new password with a link sent by email, which logs you out from every device
+- Choose a new password with a link sent by email, which logs you out from every device. The new one can't be the same as the old one
 - Failed logins are limited, and banned users are disconnected from the chat right away
 
 ### Feed & Posts
