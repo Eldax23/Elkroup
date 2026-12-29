@@ -308,7 +308,7 @@ The design is in [`docs/`](docs):
 
 ### Run with Docker
 
-The easiest way to run the backend, it only needs Docker:
+The easiest way to run everything, it only needs Docker:
 
 ```bash
 cp .env.example .env
@@ -316,7 +316,9 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The API is now on `http://127.0.0.1:8000`. If the port is already used, pick another one with `BACKEND_PORT=8001 docker compose up`.
+The website is now on `http://localhost:5180`, and the API on `http://localhost:8000`. If a port is already used, pick another one with `WEBSITE_PORT=5181` or `BACKEND_PORT=8001` before the command.
+
+After changing the code, run the same command again. To see the changes in the website while you write them, stop its container with `docker compose stop website` and [run it with Vite](#run-the-website).
 
 The database and the uploaded files are kept in volumes. Use `docker compose down` to stop the app, or `docker compose down -v` to delete its data too.
 
@@ -366,7 +368,7 @@ DJANGO_SETTINGS_MODULE=config.settings daphne -p 8000 config.asgi:application
 
 ### Run the Website
 
-It needs Node.js 22.22+.
+It already runs [with Docker](#run-with-docker). This is for working on it, the page updates when a file is saved. It needs Node.js 22.22+.
 
 ```bash
 cd frontend
@@ -393,7 +395,7 @@ POSTGRES_PASSWORD=your-database-password-here
 
 `FRONTEND_ORIGINS` is a comma separated list of the other websites that are allowed to call the API from a browser. Our own website doesn't need it. If the database isn't on this machine's default port, also set `POSTGRES_HOST` and `POSTGRES_PORT`.
 
-Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. The links in them open simple pages in the backend. To open them in the website, set `FRONTEND_URL=http://localhost:5180`. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. The emails about the stays open `/requests/:id`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are, so the login limits see the real address of each user.
+Emails are printed in the terminal (or in `docker compose logs backend`) instead of being sent. With Docker their links open the website. Without it they open simple pages in the backend, unless you set `FRONTEND_URL=http://localhost:5180`. Its `/verify-email` page sends `uid` and `token` to `/api/auth/verify-email/`, and its `/reset-password` page sends them with the new `password` to `/api/auth/password-reset/confirm/`. The emails about the stays open `/requests/:id`. If the server is behind a proxy, set `NUM_PROXIES` to how many there are (it's already 1 with Docker, because of the website), so the login limits see the real address of each user.
 
 To send real emails, set the `EMAIL_*` variables from `.env.example`.
 

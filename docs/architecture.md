@@ -72,7 +72,7 @@ One Django project serves both the API and the chat, through Daphne. Redis passe
 It lives in `frontend/` in this repo, so a feature and its page can be reviewed together. What is ready and what is next is in the [website roadmap](website.md).
 
 - It uses the same public API as any other client, described in `/api/docs/`.
-- The browser only talks to the website's address, which passes `/api` and `/media` to the backend. Vite does it while developing.
+- The browser only talks to the website's address, which passes `/api` and `/media` to the backend. nginx does it in Docker, and Vite does it while developing.
 - The tokens are kept in the browser's `localStorage`, so the user stays logged in, and all the tabs log in and out together. An expired access token is renewed once for all the calls that are waiting for it.
 - English first. Layouts use start and end instead of left and right, so Arabic can be added without rebuilding the pages.
 - Each kind of thing has one place: `pages/` for the pages, `components/` for what they share, `lib/` for the values and helpers, and `styles.css` for the colors and fonts.
@@ -92,7 +92,7 @@ Things that work on one machine today and have to change for the first deploymen
 | Only `localhost` is an allowed host | Allowed hosts from the environment |
 | The WebSocket only accepts pages from an allowed host | It also accepts the website's address |
 | `NUM_PROXIES` is 0, so the login limits use the address that connects to the server | The real number of proxies |
-| Vite passes the API calls to the backend | The real web server does it |
+| The website's nginx only uses HTTP | HTTPS, in it or in front of it |
 | Any script on the page could read the tokens | A content security policy that only allows our own scripts |
 | The admin login page has no limit | The same limits as the API, or only open to the admins |
 | Django doesn't serve the admin's static files without `DEBUG` | Static files are collected and served |
