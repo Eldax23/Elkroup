@@ -4,11 +4,12 @@ import labrador from '../../assets/pets/labrador.webp';
 import longhair from '../../assets/pets/longhair.webp';
 import { Field, FormError } from '../../components/Field';
 import { api, ApiError } from '../../lib/api';
-import { clearTokens } from '../../lib/tokens';
+import { useAuth } from '../../lib/auth';
 import { useSubmit } from '../../lib/useSubmit';
 import { AccountPage } from './AccountPage';
 
 export function ResetPasswordPage() {
+  const { reload } = useAuth();
   const [params] = useSearchParams();
   const [result, setResult] = useState<'waiting' | 'done' | 'invalid'>('waiting');
   const { onSubmit, sending, error } = useSubmit(async ({ password = '' }) => {
@@ -24,8 +25,8 @@ export function ResetPasswordPage() {
       setResult('invalid');
       return;
     }
-    // the new password logs the user out from every device , including this one
-    clearTokens();
+    // the backend ended all the sessions of this account , this finds out if the one here was one of them
+    await reload();
     setResult('done');
   });
 

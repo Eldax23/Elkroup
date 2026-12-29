@@ -25,7 +25,7 @@ export function LoginPage() {
     <AccountPage title="Welcome back" color="sun" pets={[labrador, longhair]}>
       <form onSubmit={onSubmit}>
         <FormError error={error} />
-        <Field label="Email" name="email" type="email" autoComplete="email" required error={error} />
+        <Field label="Email" name="email" type="email" autoComplete="username" required error={error} />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required error={error} />
         <button className="button" type="submit" disabled={sending}>Log in</button>
       </form>

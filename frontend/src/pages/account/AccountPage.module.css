@@ -1,5 +1,5 @@
 .page { position: relative; display: flex; align-items: flex-start; justify-content: center; padding: 56px 18px 220px; overflow: hidden; }
-.card { position: relative; display: grid; gap: 20px; width: 100%; max-width: 460px; padding: 36px; border-radius: var(--radius); background: #fff; }
+.card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; width: 100%; max-width: 460px; padding: 36px; border-radius: var(--radius); background: #fff; overflow-wrap: anywhere; }
 .card h1 { font-size: clamp(38px, 4vw, 46px); }
 .card form { display: flex; flex-direction: column; gap: 20px; }
 /* the places of the messages , they are always in the page so screen readers notice the new ones */
