@@ -56,7 +56,7 @@ test('changing the page works when the browser returns a promise from scrollTo',
   const scrollTo = vi.spyOn(window, 'scrollTo').mockReturnValue(Promise.resolve() as never);
   const user = open('/');
   await user.click(screen.getByRole('link', { name: 'Log in' }));
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('There’s nothing here');
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Welcome back');
   expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
   scrollTo.mockRestore();
 });
