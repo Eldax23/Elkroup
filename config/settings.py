@@ -45,6 +45,9 @@ CORS_ALLOWED_ORIGINS = FRONTEND_ORIGINS
 
 # Application definition
 
+# the tests don't depend on the environment , so they give the same result inside docker and outside it
+TESTING = 'test' in sys.argv[1:2]
+
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
@@ -56,7 +59,7 @@ REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     # how many proxies are in front of the server , they tell it the real address of the user
     # without a proxy anyone can send a fake address to get around the limits , so it's ignored
-    'NUM_PROXIES': int(os.getenv('NUM_PROXIES' , '0')),
+    'NUM_PROXIES': 0 if TESTING else int(os.getenv('NUM_PROXIES' , '0')),
 }
 
 # the api docs in /api/docs/
@@ -112,7 +115,6 @@ REDIS_CACHE = {
 }
 
 # the tests use the memory , so they don't need redis or change what is saved in it
-TESTING = 'test' in sys.argv[1:2]
 CACHES = {
     'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'} if TESTING else REDIS_CACHE,
 }
@@ -246,8 +248,9 @@ EMAIL_USE_TLS = os.getenv('EMAIL_USE_TLS' , 'True') == 'True'
 EMAIL_TIMEOUT = 10
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL' , 'Elkroup <no-reply@localhost>')
 
-# the links in the emails open this url , it's the backend itself until there is a frontend
-FRONTEND_URL = (os.getenv('FRONTEND_URL') or 'http://localhost:8000').rstrip('/')
+# the links in the emails open this url , without it they open simple pages in the backend
+DEFAULT_FRONTEND_URL = 'http://localhost:8000'
+FRONTEND_URL = DEFAULT_FRONTEND_URL if TESTING else (os.getenv('FRONTEND_URL') or DEFAULT_FRONTEND_URL).rstrip('/')
 
 # Logging Configuration
 LOGGING = {
