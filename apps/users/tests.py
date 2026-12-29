@@ -355,6 +355,19 @@ class PasswordResetTests(APITestCase):
             self.assertEqual((res.status_code , set(res.data)) , (400 , {'password'}) , password)
         self.assertEqual(self.confirm().status_code , 200)
 
+    def test_the_current_password_cant_be_reused(self):
+        self.ask()
+        res = self.confirm('StrongPass123!')
+        self.assertEqual((res.status_code , set(res.data)) , (400 , {'password'}))
+        self.assertIn('already your password' , res.data['password'][0])
+        # the link still works for another password
+        self.assertEqual(self.confirm().status_code , 200)
+
+    def test_the_current_password_is_only_told_with_a_valid_link(self):
+        self.ask()
+        res = self.confirm('StrongPass123!' , token='x-y')
+        self.assertEqual((res.status_code , set(res.data)) , (400 , {'non_field_errors'}))
+
     def test_invalid_links(self):
         bob = User.objects.create_user(username='bob' , email='bob@example.com' , password='StrongPass123!')
         self.ask()
