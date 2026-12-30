@@ -1,9 +1,16 @@
-import { Link, NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router';
 import { useAuth } from '../lib/auth';
 import styles from './Layout.module.css';
 
 export function Layout() {
   const { status, user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  function leave() {
+    // it logs out here right away , and tells the backend after that
+    void logout();
+    navigate('/login');
+  }
 
   return (
     <>
@@ -18,7 +25,7 @@ export function Layout() {
           {/* nothing while loading , so it doesn't jump from one to the other */}
           {status === 'out' && <Link className={`button dark ${styles.login}`} to="/login">Log in</Link>}
           {(status === 'in' || status === 'error') && (
-            <button className={`button dark ${styles.login}`} type="button" onClick={logout}>Log out</button>
+            <button className={`button dark ${styles.login}`} type="button" onClick={leave}>Log out</button>
           )}
         </div>
       </header>
