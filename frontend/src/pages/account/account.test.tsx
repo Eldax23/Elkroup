@@ -111,7 +111,8 @@ test('logging out blocks the token and forgets it', async () => {
   const user = open('/');
   expect(await screen.findByText('ali')).toBeTruthy();
   await press(user, 'Log out');
-  expect(await screen.findByRole('link', { name: 'Log in' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy();
+  expect(url()).toBe('/login');
   expect(sentTo('/api/auth/logout/')[0]?.body).toEqual({ refresh: 'r1' });
   expect(getTokens()).toBeNull();
 });
@@ -216,8 +217,19 @@ test('logging out doesn’t wait for the backend', async () => {
   await screen.findByText('ali');
   vi.stubGlobal('fetch', () => new Promise(() => {}));
   await press(user, 'Log out');
-  expect(await screen.findByRole('link', { name: 'Log in' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy();
   expect(getTokens()).toBeNull();
+});
+
+test('logging in again after logging out opens the home page', async () => {
+  saveTokens(tokens);
+  answers['/api/auth/login/'] = [200, tokens];
+  const user = open('/nothing');
+  await screen.findByText('ali');
+  await press(user, 'Log out');
+  await logIn(user);
+  expect(await screen.findByText('ali')).toBeTruthy();
+  expect(url()).toBe('/');
 });
 
 test('logging out with an expired token still blocks it', async () => {
